@@ -1,0 +1,418 @@
+//+------------------------------------------------------------------+
+//| Controller.mqh                                                    |
+//| HuBot - lifecycle, event flow and the decision cycle orchestration.|
+//| Sources: J (event flow), O.9 (Part 1 deliverable), A.1, E.2.      |
+//| Part 1 implements: init flow, new-bar detection, data step (1),   |
+//| confirmation refresh, state save/restore, lock + heartbeat.       |
+//| Steps 2-9 of the decision cycle arrive with Parts 2..7.           |
+//+------------------------------------------------------------------+
+#ifndef HUBOT_CONTROLLER_MQH
+#define HUBOT_CONTROLLER_MQH
+
+#include <HuBot\Logger.mqh>
+#include <HuBot\InstrumentProfile.mqh>
+#include <HuBot\ParamLibrary.mqh>
+#include <HuBot\DataManager.mqh>
+#include <HuBot\Calibrator.mqh>
+#include <HuBot\StateStore.mqh>
+#include <HuBot\Confirmations\ConfAggregator.mqh>
+
+//+------------------------------------------------------------------+
+//| CHB_Controller                                                    |
+//+------------------------------------------------------------------+
+class CHB_Controller
+  {
+private:
+   //--- the two inputs of section L, forwarded from HuBot.mq5
+   bool               m_allowTrading;
+   bool               m_disableRisk;
+
+   //--- modules (value members; construction order = dependency order)
+   CHB_Logger              m_log;
+   CHB_InstrumentProfile   m_prof;
+   CHB_ParamLibrary        m_lib;
+   CHB_DataManager         m_data;
+   CHB_Calibrator          m_cal;
+   CHB_ConfAggregator      m_conf;
+   CHB_StateStore          m_state;
+
+   //--- run state
+   long               m_magic;
+   bool               m_historyReady;
+   bool               m_foundState;
+   bool               m_locked;
+   bool               m_describedOnce;
+   string             m_lockName;
+   datetime           m_lastHeartbeat;
+   datetime           m_lastStateSave;
+   datetime           m_lastHistoryLog;
+
+   //--- instance lock with heartbeat (J.2) ---------------------------
+   //|  lock name sanitized: symbols may contain '.', '#', '-' which are
+   //|  unsafe in global-variable names
+   bool AcquireLock()
+     {
+      m_lockName = HB_SanitizeName("HB_LOCK_" + m_prof.Symbol() + "_" + IntegerToString(m_magic));
+      if(GlobalVariableCheck(m_lockName))
+        {
+         double last = GlobalVariableGet(m_lockName);
+         double age  = (double)(TimeCurrent() - (datetime)last);
+         if(age <= HB_HEARTBEAT_SECS)
+           {
+            m_log.Error("Another HuBot instance is already running on " + m_prof.Symbol()
+                        + " (heartbeat " + IntegerToString((int)age) + "s old) - refusing to start");
+            return(false);
+           }
+         m_log.Warn("Stale instance lock (" + IntegerToString((int)age)
+                    + "s) - taking over");
+        }
+      GlobalVariableSet(m_lockName, (double)TimeCurrent());
+      m_locked = true;
+      m_lastHeartbeat = TimeCurrent();
+      return(true);
+     }
+
+   void Heartbeat()
+     {
+      if(!m_locked)
+         return;
+      if(TimeCurrent() - m_lastHeartbeat >= HB_HEARTBEAT_EVERY)
+        {
+         GlobalVariableSet(m_lockName, (double)TimeCurrent());
+         m_lastHeartbeat = TimeCurrent();
+        }
+     }
+
+   void ReleaseLock()
+     {
+      if(m_locked)
+        {
+         GlobalVariableDelete(m_lockName);
+         m_locked = false;
+        }
+     }
+
+   void SaveState()
+     {
+      m_state.Save(&m_cal);
+      m_lastStateSave = TimeCurrent();
+     }
+
+   //--- history gate (J.1), throttled --------------------------------
+   void CheckHistoryWait()
+     {
+      if(m_historyReady)
+         return;
+      if(TimeCurrent() - m_lastHistoryLog < HB_HISTORY_RECHECK_SECS)
+         return;
+      m_lastHistoryLog = TimeCurrent();
+      if(m_data.HistoryCheck())
+        {
+         m_historyReady = true;
+         m_data.LogHistoryState();
+         m_log.Info("HISTORY ready - starting calibration");
+         if(!m_cal.CalibrateAll(!m_foundState))
+           {
+            m_historyReady = false;
+            m_log.Warn("Calibration failed - waiting for more history");
+            return;
+           }
+         m_data.PrimeBars();
+         SaveState();
+         m_log.Info("Calibration complete - decision cycle active");
+        }
+      else
+         m_data.LogHistoryState();   // logs the WAIT lines (acceptance test 9)
+     }
+
+   //--- daily recalibration: first M30 close after the server-day
+   //|  rollover (G.2 schedule). Runs before any trade management in the
+   //|  cycle, so an open trade is never managed mid-recalibration.
+   bool DailyCalibDue()
+     {
+      datetime closed30 = iTime(m_prof.Symbol(), PERIOD_M30, 1);
+      if(closed30 <= 0)
+         return(false);
+      datetime last = m_cal.LastCalibration();
+      if(last <= 0)
+         return(true);
+      MqlDateTime a, b;
+      TimeToStruct(closed30, a);
+      TimeToStruct(last, b);
+      return(a.year != b.year || a.mon != b.mon || a.day != b.day);
+     }
+
+   //+---------------------------------------------------------------+
+   //| Decision cycle (J): steps 1-9. Part 1 implements step 1 (data) |
+   //| + confirmation refresh + logging; later Parts fill steps 2-9.  |
+   //+---------------------------------------------------------------+
+   void DecisionCycle()
+     {
+      datetime tClosed = iTime(m_prof.Symbol(), PERIOD_M5, 1);
+      m_log.Info("New M5 bar closed " + TimeToString(tClosed, TIME_DATE | TIME_SECONDS));
+
+      //--- M15 / M30 closes are checked on every M5 cycle (F.2)
+      bool m30New = m_data.IsNewBar(2);
+      if(m30New)
+         m_log.Info("New M30 bar closed " + TimeToString(iTime(m_prof.Symbol(), PERIOD_M30, 1),
+                                                        TIME_DATE | TIME_SECONDS));
+      bool m15New = m_data.IsNewBar(1);
+      if(m15New)
+         m_log.Info("New M15 bar closed " + TimeToString(iTime(m_prof.Symbol(), PERIOD_M15, 1),
+                                                        TIME_DATE | TIME_SECONDS));
+
+      //--- G.2 daily recalibration at the first M30 after rollover
+      if(m30New && DailyCalibDue())
+        {
+         m_log.Info("Daily recalibration due");
+         if(m_cal.CalibrateAll(false))
+            SaveState();
+         else
+            m_log.Warn("Daily recalibration incomplete - will retry at the next M30 close");
+        }
+
+      //--- step 1: data - DataManager serves closed bars on demand;
+      //|  refresh confirmations M30 -> M15 -> M5 (E.2)
+      if(m30New) m_conf.Update(PERIOD_M30);
+      if(m15New) m_conf.Update(PERIOD_M15);
+      m_conf.Update(PERIOD_M5);
+
+      //--- raw confirmation values: INFO on the first cycle, DEBUG after
+      if(!m_describedOnce)
+        {
+         m_log.Info("VALUES " + m_conf.Describe());
+         m_describedOnce = true;
+        }
+      else
+         m_log.Debug("VALUES " + m_conf.Describe());
+
+      //--- step 2  : market structure engine          -> Part 2
+      //--- step 3  : zone detection                   -> Part 3
+      //--- step 4  : candidate generation             -> Part 4
+      //--- step 5  : confirmation aggregation + score -> Part 5
+      //--- step 6  : news, session and spread filters -> Part 6
+      //--- step 7  : forecast and expectation value   -> Part 7
+      //--- step 8  : risk and order management        -> Part 7
+      //--- step 9  : decision log / CSV               -> Part 4+
+      //--- (no candidates exist in Part 1: no CSV rows yet, header only)
+     }
+
+public:
+   CHB_Controller()
+     {
+      m_allowTrading  = false;
+      m_disableRisk   = false;
+      m_magic         = HB_MAGIC_BASE;
+      m_historyReady  = false;
+      m_foundState    = false;
+      m_locked        = false;
+      m_describedOnce = false;
+      m_lastHeartbeat = 0;
+      m_lastStateSave = 0;
+      m_lastHistoryLog = 0;
+     }
+
+   //+---------------------------------------------------------------+
+   //| OnInit flow (J): inputs -> hedging -> profile -> library ->    |
+   //| DataManager -> history -> calibrator -> confirmations -> lock  |
+   //| -> restore -> timer (EventSetTimer in HuBot.mq5).              |
+   //+---------------------------------------------------------------+
+   bool Init(const bool allowTrading, const bool disableRisk)
+     {
+      m_allowTrading = allowTrading;
+      m_disableRisk  = disableRisk;
+
+      //--- 1. logger first so everything below can be logged
+      if(!m_log.Init(_Symbol, HB_LOG_LEVEL_DEF))
+         return(false);
+      m_log.Info("INPUT InpAllowTrading=" + (m_allowTrading ? "true" : "false")
+                 + " InpDisableRiskManagement=" + (m_disableRisk ? "true" : "false"));
+
+      //--- 2. hedging only (F.5): netting is refused with the exact message
+      if(AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
+        {
+         m_log.Error("HuBot requires a hedging account.");
+         m_log.Close();
+         return(false);
+        }
+
+      //--- account facts (acceptance test 4) + algo-trading state
+      string mm;
+      switch(AccountInfoInteger(ACCOUNT_MARGIN_MODE))
+        {
+         case ACCOUNT_MARGIN_MODE_RETAIL_NETTING: mm = "NETTING";     break;
+         case ACCOUNT_MARGIN_MODE_RETAIL_HEDGING: mm = "HEDGING";     break;
+         case ACCOUNT_MARGIN_MODE_EXCHANGE:        mm = "EXCHANGE";   break;
+         default:                                 mm = "UNKNOWN";    break;
+        }
+      bool algoOn = TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)
+                    && AccountInfoInteger(ACCOUNT_TRADE_ALLOWED);
+      m_log.Info("ACCOUNT login=" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN))
+                 + " server=" + AccountInfoString(ACCOUNT_SERVER)
+                 + " currency=" + AccountInfoString(ACCOUNT_CURRENCY)
+                 + " leverage=1:" + IntegerToString(AccountInfoInteger(ACCOUNT_LEVERAGE))
+                 + " marginMode=" + mm
+                 + " algoTrading=" + (algoOn ? "on" : "off"));
+      if(!algoOn)
+         m_log.Warn("Algorithmic trading is off - HuBot will read data and log decisions only "
+                    "(enable Algo Trading to allow orders; SYSTEM checks complete in Part 7)");
+      m_log.Info("MODE " + (m_allowTrading
+                            ? "TRADING ENABLED (InpAllowTrading=true)"
+                            : "PAPER - no orders will be sent (InpAllowTrading=false)"));
+      if(m_disableRisk)
+         m_log.Warn("RISK MANAGEMENT DISABLED (InpDisableRiskManagement=true) - temporary "
+                    "testing bypass only (J baseline)");
+
+      //--- magic = HB_MAGIC_BASE + hash(symbol) % 10000 (E.1)
+      long hash = 0;
+      for(int i = 0; i < StringLen(_Symbol); i++)
+         hash = (hash * 131 + StringGetCharacter(_Symbol, i)) % 10000;
+      m_magic = HB_MAGIC_BASE + hash;
+      m_log.Info("MAGIC " + IntegerToString(m_magic) + " (base " + IntegerToString(HB_MAGIC_BASE)
+                 + " + hash of " + _Symbol + ")");
+
+      //--- 3. instrument profile (I.1 / I.2)
+      if(!m_prof.Init(_Symbol, &m_log))
+        {
+         m_log.Error("Instrument profile failed for " + _Symbol);
+         m_log.Close();
+         return(false);
+        }
+
+      //--- 4. parameter library (G.1): log the chosen set per timeframe
+      m_lib.Init(&m_log);
+      m_lib.LogSet(m_prof.Class());
+
+      //--- 5. DataManager + built-in handles (M5/M15/M30 only, D2)
+      if(!m_data.Init(_Symbol, &m_log, &m_lib, m_prof.Class()))
+        {
+         m_log.Error("DataManager initialization failed");
+         m_log.Close();
+         return(false);
+        }
+
+      //--- 6. history sync (J.1)
+      m_historyReady = m_data.HistoryCheck();
+      m_data.LogHistoryState();
+      m_lastHistoryLog = TimeCurrent();
+
+      //--- 7. calibrator + 8. confirmations
+      if(!m_cal.Init(&m_data, &m_lib, &m_prof, &m_log, m_prof.Class(), _Symbol))
+        {
+         m_log.Error("Calibrator initialization failed");
+         m_data.Deinit();
+         m_log.Close();
+         return(false);
+        }
+      if(!m_conf.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_log))
+        {
+         m_log.Error("Confirmation aggregator initialization failed");
+         m_cal.Deinit();
+         m_data.Deinit();
+         m_log.Close();
+         return(false);
+        }
+
+      //--- 9. instance lock with heartbeat (J.2)
+      if(!AcquireLock())
+        {
+         m_conf.Deinit();
+         m_cal.Deinit();
+         m_data.Deinit();
+         m_log.Close();
+         return(false);
+        }
+
+      //--- 10. state store + restore (M); tester skips inside StateStore
+      m_state.Init(_Symbol, m_magic, &m_log);
+      bool found = false;
+      m_state.Load(&m_cal, found);
+      m_foundState = found;
+
+      //--- 11. initial calibration once history allows it (G.2 "at start")
+      if(m_historyReady)
+        {
+         if(!m_cal.CalibrateAll(!m_foundState))
+           {
+            m_historyReady = false;
+            m_log.Warn("Initial calibration incomplete - waiting for history (will retry)");
+           }
+         else
+           {
+            m_data.PrimeBars();
+            SaveState();
+           }
+        }
+      else
+         m_log.Warn("Waiting for at least " + IntegerToString(HB_MIN_HISTORY_BARS)
+                    + " synchronized bars on M5, M15 and M30 - HuBot will wait and log, not crash");
+
+      //--- done (the 1-second timer is set by HuBot.mq5 OnInit)
+      m_log.Info("INIT complete - decision cycle starts on the next M5 close "
+                 "(locked=" + (m_locked ? "yes" : "no")
+                 + ", history=" + (m_historyReady ? "ready" : "waiting")
+                 + ", state=" + (m_foundState ? "restored" : "fresh") + ")");
+      return(true);
+     }
+
+   //--- OnTick: cheap safety + new-bar detection only (J) ------------
+   void OnTick()
+     {
+      if(!m_historyReady)
+        {
+         CheckHistoryWait();
+         return;
+        }
+      //--- one decision cycle per CLOSED M5 bar (F.2) - never intrabar
+      if(m_data.IsNewBar(0))
+         DecisionCycle();
+     }
+
+   //--- OnTimer (1 s): heartbeat, history recheck, periodic save ------
+   void OnTimer()
+     {
+      Heartbeat();
+      if(!m_historyReady)
+         CheckHistoryWait();
+      if(m_historyReady && TimeCurrent() - m_lastStateSave >= HB_STATE_SAVE_MIN * 60)
+        {
+         SaveState();
+         m_log.Debug("Periodic state save");
+        }
+      //--- Part 7 adds here: daily-loss check, emergency drawdown,
+      //|  position expiry, spread-spike guard
+     }
+
+   //--- OnTradeTransaction: order/deal feedback (Part 7 wires it) -----
+   void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request,
+                           const MqlTradeResult &result)
+     {
+      //--- Part 7 (7.13): trailing state, deal logging, rejections
+      return;
+     }
+
+   //--- OnDeinit: persist, release, close ----------------------------
+   void OnDeinit(const int reason)
+     {
+      SaveState();
+      m_conf.Deinit();
+      m_data.Deinit();
+      m_cal.Deinit();
+      ReleaseLock();
+      m_log.Info("DEINIT reason=" + IntegerToString(reason) + " - state saved, lock released");
+      m_log.Close();
+     }
+
+   //--- accessors for the Parts that follow ---------------------------
+   long                   Magic() const          { return(m_magic); }
+   bool                   AllowTrading() const   { return(m_allowTrading); }
+   bool                   RiskDisabled() const   { return(m_disableRisk); }
+   CHB_Logger            *Log()                  { return(&m_log); }
+   CHB_InstrumentProfile *Profile()              { return(&m_prof); }
+   CHB_ParamLibrary      *Library()              { return(&m_lib); }
+   CHB_DataManager       *Data()                 { return(&m_data); }
+   CHB_Calibrator        *Cal()                  { return(&m_cal); }
+   CHB_ConfAggregator    *Conf()                 { return(&m_conf); }
+  };
+
+#endif // HUBOT_CONTROLLER_MQH

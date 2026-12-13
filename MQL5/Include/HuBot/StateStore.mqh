@@ -1,0 +1,99 @@
+//+------------------------------------------------------------------+
+//| StateStore.mqh                                                    |
+//| HuBot - session persistence (M). Skeleton save/load: one file per |
+//| symbol+magic under MQL5\Files\HuBot\, key=value lines.            |
+//| Later Parts append their own keys - unknown keys are ignored, so  |
+//| old files stay loadable (M).                                      |
+//| In the Strategy Tester, saving/loading is disabled so runs are    |
+//| clean and reproducible.                                           |
+//+------------------------------------------------------------------+
+#ifndef HUBOT_STATESTORE_MQH
+#define HUBOT_STATESTORE_MQH
+
+#include <HuBot\Config.mqh>
+#include <HuBot\Logger.mqh>
+#include <HuBot\Calibrator.mqh>
+
+//+------------------------------------------------------------------+
+//| CHB_StateStore                                                    |
+//+------------------------------------------------------------------+
+class CHB_StateStore
+  {
+private:
+   CHB_Logger *m_log;
+   string      m_path;
+   bool        m_enabled;
+   bool        m_inTester;
+
+public:
+   CHB_StateStore() { m_log = NULL; m_enabled = false; m_inTester = false; }
+
+   bool Init(const string symbol, const long magic, CHB_Logger *log)
+     {
+      m_log      = log;
+      m_path     = HB_FILES_DIR + HB_STATE_PREFIX + HB_SanitizeName(symbol) + "_"
+                  + IntegerToString(magic) + ".txt";
+      m_inTester = (bool)MQLInfoInteger(MQL_TESTER);
+      m_enabled  = !m_inTester;   // M: no state load/save in the tester
+      if(m_log != NULL)
+         m_log.Debug("StateStore: " + m_path + (m_enabled ? " (active)" : " (disabled in tester)"));
+      return(true);
+     }
+
+   bool Enabled() const { return(m_enabled); }
+   string Path() const { return(m_path); }
+
+   //--- write the whole snapshot (Part 1: calibration values)
+   bool Save(CHB_Calibrator *cal)
+     {
+      if(!m_enabled)
+         return(true);
+      if(cal == NULL)
+         return(false);
+      int h = FileOpen(m_path, FILE_WRITE | FILE_TEXT | FILE_ANSI, '\n', CP_ACP);
+      if(h == INVALID_HANDLE)
+        {
+         if(m_log != NULL)
+            m_log.Error("StateStore: cannot write " + m_path
+                        + " - create folder MQL5\\Files\\" + HB_FILES_DIR + " once (F3)");
+         return(false);
+        }
+      FileWriteString(h, "version=1\n");
+      bool ok = cal.SaveState(h);
+      FileClose(h);
+      if(m_log != NULL && ok)
+         m_log.Debug("StateStore: saved " + m_path);
+      return(ok);
+     }
+
+   //--- restore a snapshot; a missing file is a normal first run.
+   //|  foundFile = true only when a file really existed and was read.
+   bool Load(CHB_Calibrator *cal, bool &foundFile)
+     {
+      foundFile = false;
+      if(!m_enabled)
+        {
+         if(m_log != NULL)
+            m_log.Debug("StateStore: loading disabled in the Strategy Tester (M)");
+         return(true);
+        }
+      if(cal == NULL)
+         return(false);
+      int h = FileOpen(m_path, FILE_READ | FILE_TEXT | FILE_ANSI, '\n', CP_ACP);
+      if(h == INVALID_HANDLE)
+        {
+         if(m_log != NULL)
+            m_log.Info("StateStore: no state file yet (" + m_path + ") - first run");
+         return(true);
+        }
+      bool innerFound = false;
+      bool ok = cal.LoadState(h, innerFound);
+      FileClose(h);
+      foundFile = innerFound;
+      if(m_log != NULL && foundFile)
+         m_log.Info("StateStore: restored " + m_path);
+      return(ok);
+     }
+  };
+
+#endif // HUBOT_STATESTORE_MQH
