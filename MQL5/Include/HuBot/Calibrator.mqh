@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| Calibrator.mqh                                                    |
+//| MQL5/Include/HuBot/Calibrator.mqh                                           |
 //| HuBot - measures the symbol's closed-bar statistics and produces  |
 //| calibrated values with clamp + smoothing.                         |
 //| Sources: G.2 (statistics, schedule, safety rules), O.6.           |
@@ -75,6 +75,8 @@ private:
    CHB_Distribution *m_rng[HB_TF_COUNT];
    CHB_Distribution *m_body[HB_TF_COUNT];
    CHB_Distribution *m_wick[HB_TF_COUNT];
+   CHB_Distribution *m_bodyRatio[HB_TF_COUNT];  // body/range ratio (G.2 "body ratio")
+   CHB_Distribution *m_wickRatio[HB_TF_COUNT];  // wick/range ratio (G.2 "wick ratio")
    CHB_Distribution *m_atr[HB_TF_COUNT];
    CHB_Distribution *m_spread[HB_TF_COUNT];
    CHB_Distribution *m_vol[HB_TF_COUNT];
@@ -123,6 +125,7 @@ public:
       for(int t = 0; t < HB_TF_COUNT; t++)
         {
          m_rng[t] = NULL; m_body[t] = NULL; m_wick[t] = NULL;
+         m_bodyRatio[t] = NULL; m_wickRatio[t] = NULL;
          m_atr[t] = NULL; m_spread[t] = NULL; m_vol[t] = NULL;
          m_ready[t] = false;
         }
@@ -143,6 +146,8 @@ public:
          if(m_rng[t] == NULL)    m_rng[t]    = new CHB_Distribution();
          if(m_body[t] == NULL)   m_body[t]   = new CHB_Distribution();
          if(m_wick[t] == NULL)   m_wick[t]   = new CHB_Distribution();
+         if(m_bodyRatio[t] == NULL) m_bodyRatio[t] = new CHB_Distribution();
+         if(m_wickRatio[t] == NULL) m_wickRatio[t] = new CHB_Distribution();
          if(m_atr[t] == NULL)    m_atr[t]    = new CHB_Distribution();
          if(m_spread[t] == NULL) m_spread[t] = new CHB_Distribution();
          if(m_vol[t] == NULL)    m_vol[t]    = new CHB_Distribution();
@@ -158,6 +163,8 @@ public:
          if(m_rng[t]    != NULL) { delete m_rng[t];    m_rng[t]    = NULL; }
          if(m_body[t]   != NULL) { delete m_body[t];   m_body[t]   = NULL; }
          if(m_wick[t]   != NULL) { delete m_wick[t];   m_wick[t]   = NULL; }
+         if(m_bodyRatio[t] != NULL) { delete m_bodyRatio[t]; m_bodyRatio[t] = NULL; }
+         if(m_wickRatio[t] != NULL) { delete m_wickRatio[t]; m_wickRatio[t] = NULL; }
          if(m_atr[t]    != NULL) { delete m_atr[t];    m_atr[t]    = NULL; }
          if(m_spread[t] != NULL) { delete m_spread[t]; m_spread[t] = NULL; }
          if(m_vol[t]    != NULL) { delete m_vol[t];    m_vol[t]    = NULL; }
@@ -177,25 +184,26 @@ public:
      }
    datetime LastCalibration() const { return(m_lastCalib); }
 
-   //--- log old/new/clamp for one threshold (acceptance test 6)
+   //--- log old value, new value and reason for one threshold (G.2 rule 5, test 6)
    void LogThreshold(const string tfName, const string key, const double oldVal,
-                     const double newVal, const double libVal) const
+                     const double newVal, const double libVal, const string reason) const
      {
       double lo = libVal * 0.5, hi = libVal * 2.0;
       bool inClamp = (newVal >= lo && newVal <= hi);
       m_log.Info("THRESHOLD " + tfName + " " + key
-                 + " old=" + DoubleToString(oldVal, 1)
-                 + " new=" + DoubleToString(newVal, 1)
-                 + " lib=" + DoubleToString(libVal, 1)
-                 + " clamp=[" + DoubleToString(lo, 1) + ".." + DoubleToString(hi, 1) + "] "
+                 + " old=" + DoubleToString(oldVal, 3)
+                 + " new=" + DoubleToString(newVal, 3)
+                 + " lib=" + DoubleToString(libVal, 3)
+                 + " clamp=[" + DoubleToString(lo, 3) + ".." + DoubleToString(hi, 3) + "] "
                  + (inClamp ? "OK" : "CLAMPED")
-                 + (MathAbs(newVal - oldVal) > oldVal * 0.15 + 1e-12 ? " smoothed15" : ""));
+                 + (MathAbs(newVal - oldVal) > MathAbs(oldVal) * 0.15 + 1e-12 ? " smoothed15" : "")
+                 + " reason=" + reason);
      }
 
    //+---------------------------------------------------------------+
    //| Measure one timeframe from CLOSED bars only (shift >= 1).      |
    //+---------------------------------------------------------------+
-   bool CalibrateTF(const int tfIdx, const bool initial)
+   bool CalibrateTF(const int tfIdx, const bool initial, const string reason)
      {
       if(tfIdx < 0 || tfIdx >= HB_TF_COUNT)
          return(false);
@@ -228,8 +236,9 @@ public:
          return(false);
          }
       int n = want;
-      double rng[], body[], wick[], vol[];
+      double rng[], body[], wick[], vol[], bodyR[], wickR[];
       ArrayResize(rng, n); ArrayResize(body, n); ArrayResize(wick, n); ArrayResize(vol, n);
+      ArrayResize(bodyR, n); ArrayResize(wickR, n);
       for(int i = 0; i < n; i++)
         {
          double hi = rates[i].high, lo = rates[i].low;
@@ -240,6 +249,9 @@ public:
          double lower = MathMin(o, c) - lo;
          wick[i] = MathMax(upper, lower);          // dominant wick length
          vol[i]  = (double)rates[i].tick_volume;
+         double rr = (rng[i] > 0.0) ? rng[i] : 1e-12;
+         bodyR[i] = body[i] / rr;                  // body/range ratio (G.2)
+         wickR[i] = wick[i] / rr;                  // wick/range ratio (G.2)
         }
 
       //--- ATR series ---------------------------------------------------
@@ -257,12 +269,21 @@ public:
          return(false);
         }
 
+      //--- spread distribution READ FROM THE BARS' SPREAD FIELD (G.2), in price units
+      double spr[];
+      ArrayResize(spr, n);
+      double pt = m_prof.Point();
+      for(int i = 0; i < n; i++)
+         spr[i] = (double)rates[i].spread * pt;
+
       //--- store sorted distributions ----------------------------------
       m_rng[tfIdx].Set(rng, n);
       m_body[tfIdx].Set(body, n);
       m_wick[tfIdx].Set(wick, n);
+      m_bodyRatio[tfIdx].Set(bodyR, n);
+      m_wickRatio[tfIdx].Set(wickR, n);
       m_vol[tfIdx].Set(vol, n);
-      m_spread[tfIdx].Set(rng, n);   // closed-bar spread = high-low (G.2 closed-bar stat)
+      m_spread[tfIdx].Set(spr, n);
       double atrTrim[];
       ArrayResize(atrTrim, na);
       for(int i = 0; i < na; i++) atrTrim[i] = atr[i];
@@ -274,11 +295,14 @@ public:
       m_cal[tfIdx].medRange        = m_rng[tfIdx].Median();
       m_cal[tfIdx].medBody         = m_body[tfIdx].Median();
       m_cal[tfIdx].medWick         = m_wick[tfIdx].Median();
+      m_cal[tfIdx].medBodyRatio    = m_bodyRatio[tfIdx].Median();
+      m_cal[tfIdx].medWickRatio    = m_wickRatio[tfIdx].Median();
       m_cal[tfIdx].medSpread       = m_spread[tfIdx].Median();
       m_cal[tfIdx].medVolume       = m_vol[tfIdx].Median();
       m_cal[tfIdx].atrMed          = m_atr[tfIdx].Median();
-      m_cal[tfIdx].climaxRange     = m_rng[tfIdx].Percentile(p.climaxRank);
-      m_cal[tfIdx].spikeRange      = m_rng[tfIdx].Percentile(p.spikeRank);
+      // ranks are fractions0..1 (library) - Percentile() takes0..100
+      m_cal[tfIdx].climaxRange     = m_rng[tfIdx].Percentile(p.climaxRank * 100.0);
+      m_cal[tfIdx].spikeRange      = m_rng[tfIdx].Percentile(p.spikeRank * 100.0);
       m_cal[tfIdx].sampleCount     = n;
       m_cal[tfIdx].calWindowUsed   = na;
 
@@ -304,17 +328,20 @@ public:
 
       //--- log old/new/clamp for every threshold (acceptance test 6) ----
       LogThreshold(tfName, "climaxRank", initial ? p.climaxRank : old.climaxRank,
-                   m_cal[tfIdx].climaxRank, p.climaxRank);
+                   m_cal[tfIdx].climaxRank, p.climaxRank, reason);
       LogThreshold(tfName, "spikeRank", initial ? p.spikeRank : old.spikeRank,
-                   m_cal[tfIdx].spikeRank, p.spikeRank);
+                   m_cal[tfIdx].spikeRank, p.spikeRank, reason);
 
       //--- log the measured values --------------------------------------
       m_log.Info("CALIBRATE " + tfName + (initial ? " (initial)" : " (daily)")
+                 + " reason=" + reason
                  + " samples=" + IntegerToString(n)
                  + " windowUsed=" + IntegerToString(na) + "/" + IntegerToString(p.calWindow)
                  + " medRange=" + DoubleToString(m_cal[tfIdx].medRange, m_prof.Digits())
                  + " medBody=" + DoubleToString(m_cal[tfIdx].medBody, m_prof.Digits())
                  + " medWick=" + DoubleToString(m_cal[tfIdx].medWick, m_prof.Digits())
+                 + " medBodyRatio=" + DoubleToString(m_cal[tfIdx].medBodyRatio, 3)
+                 + " medWickRatio=" + DoubleToString(m_cal[tfIdx].medWickRatio, 3)
                  + " medSpread=" + DoubleToString(m_cal[tfIdx].medSpread, m_prof.Digits())
                  + " medVolume=" + DoubleToString(m_cal[tfIdx].medVolume, 0)
                  + " atrMed=" + DoubleToString(m_cal[tfIdx].atrMed, m_prof.Digits())
@@ -328,11 +355,11 @@ public:
      }
 
    //--- calibrate all three TFs ---------------------------------------
-   bool CalibrateAll(const bool initial)
+   bool CalibrateAll(const bool initial, const string reason)
      {
       bool ok = true;
       for(int t = 0; t < HB_TF_COUNT; t++)
-         if(!CalibrateTF(t, initial))
+         if(!CalibrateTF(t, initial, reason))
             ok = false;
       if(ok)
         {
@@ -347,6 +374,8 @@ public:
    double MedRange(const int t)   const { return(m_ready[t] ? m_cal[t].medRange : 0.0); }
    double MedBody(const int t)    const { return(m_ready[t] ? m_cal[t].medBody : 0.0); }
    double MedWick(const int t)    const { return(m_ready[t] ? m_cal[t].medWick : 0.0); }
+   double MedBodyRatio(const int t) const { return(m_ready[t] ? m_cal[t].medBodyRatio : 0.0); }
+   double MedWickRatio(const int t) const { return(m_ready[t] ? m_cal[t].medWickRatio : 0.0); }
    double MedSpread(const int t)  const { return(m_ready[t] ? m_cal[t].medSpread : 0.0); }
    double MedVolume(const int t)  const { return(m_ready[t] ? m_cal[t].medVolume : 0.0); }
    double AtrMed(const int t)     const { return(m_ready[t] ? m_cal[t].atrMed : 0.0); }
@@ -363,6 +392,10 @@ public:
      { return(t >= 0 && t < HB_TF_COUNT && m_body[t] != NULL ? m_body[t].Rank(v) : 0.0); }
    double RankWick(const int t, const double v)    const
      { return(t >= 0 && t < HB_TF_COUNT && m_wick[t] != NULL ? m_wick[t].Rank(v) : 0.0); }
+   double RankBodyRatio(const int t, const double v) const
+     { return(t >= 0 && t < HB_TF_COUNT && m_bodyRatio[t] != NULL ? m_bodyRatio[t].Rank(v) : 0.0); }
+   double RankWickRatio(const int t, const double v) const
+     { return(t >= 0 && t < HB_TF_COUNT && m_wickRatio[t] != NULL ? m_wickRatio[t].Rank(v) : 0.0); }
    double RankATR(const int t, const double v)     const
      { return(t >= 0 && t < HB_TF_COUNT && m_atr[t] != NULL ? m_atr[t].Rank(v) : 0.0); }
    double RankSpread(const int t, const double v)  const
@@ -385,6 +418,8 @@ public:
          FileWriteString(handle, pre + "medRange=" + DoubleToString(m_cal[t].medRange, 10) + "\n");
          FileWriteString(handle, pre + "medBody=" + DoubleToString(m_cal[t].medBody, 10) + "\n");
          FileWriteString(handle, pre + "medWick=" + DoubleToString(m_cal[t].medWick, 10) + "\n");
+         FileWriteString(handle, pre + "medBodyRatio=" + DoubleToString(m_cal[t].medBodyRatio, 10) + "\n");
+         FileWriteString(handle, pre + "medWickRatio=" + DoubleToString(m_cal[t].medWickRatio, 10) + "\n");
          FileWriteString(handle, pre + "medSpread=" + DoubleToString(m_cal[t].medSpread, 10) + "\n");
          FileWriteString(handle, pre + "medVolume=" + DoubleToString(m_cal[t].medVolume, 4) + "\n");
          FileWriteString(handle, pre + "atrMed=" + DoubleToString(m_cal[t].atrMed, 10) + "\n");
@@ -423,6 +458,8 @@ public:
             if(key == pre + "medRange")     m_cal[t].medRange = StringToDouble(val);
             else if(key == pre + "medBody") m_cal[t].medBody = StringToDouble(val);
             else if(key == pre + "medWick") m_cal[t].medWick = StringToDouble(val);
+            else if(key == pre + "medBodyRatio") m_cal[t].medBodyRatio = StringToDouble(val);
+            else if(key == pre + "medWickRatio") m_cal[t].medWickRatio = StringToDouble(val);
             else if(key == pre + "medSpread")m_cal[t].medSpread = StringToDouble(val);
             else if(key == pre + "medVolume")m_cal[t].medVolume = StringToDouble(val);
             else if(key == pre + "atrMed")  m_cal[t].atrMed = StringToDouble(val);

@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| Conf_Squeeze.mqh                                                  |
+//| MQL5/Include/HuBot/Confirmations/Conf_Squeeze.mqh                           |
 //| HuBot - part of the confirmation side (F.3): Bollinger/Keltner    |
 //| squeeze and %B (5.6).                                              |
 //| Part 1: indicator calculations. Part 5 (5.2) adds the scoring.    |
@@ -23,6 +23,7 @@ private:
    double            m_bbUp[HB_TF_COUNT], m_bbDn[HB_TF_COUNT];
    double            m_kcUp[HB_TF_COUNT], m_kcDn[HB_TF_COUNT];
    double            m_pctB[HB_TF_COUNT];
+   double            m_bandwidth[HB_TF_COUNT]; // (bbUp - bbDn) / mid  (F.3: Bollinger bandwidth)
    int               m_squeeze[HB_TF_COUNT];   // 1 = squeeze active
    int               m_have[HB_TF_COUNT];
    //--- parameters per tf
@@ -46,6 +47,7 @@ public:
         {
          m_close[t] = NULL;
          m_bbUp[t] = m_bbDn[t] = m_kcUp[t] = m_kcDn[t] = m_pctB[t] = 0.0;
+         m_bandwidth[t] = 0.0;
          m_squeeze[t] = 0; m_have[t] = 0;
          m_bbPeriod[t] = 20; m_bbDev[t] = 2.0; m_kcPeriod[t] = 20; m_kcMult[t] = 1.5;
         }
@@ -74,6 +76,7 @@ public:
          m_kcPeriod[t] = p.kcPeriod;   // 20
          m_kcMult[t]   = p.kcMult;     // 1.5
          m_bbUp[t] = m_bbDn[t] = m_kcUp[t] = m_kcDn[t] = m_pctB[t] = 0.0;
+         m_bandwidth[t] = 0.0;
          m_squeeze[t] = 0;
          m_have[t] = 0;
         }
@@ -115,11 +118,14 @@ public:
       //--- %B of the newest close
       double width = m_bbUp[t] - m_bbDn[t];
       m_pctB[t] = (width > 0.0) ? (r[0].close - m_bbDn[t]) / width : 0.5;
+      //--- Bollinger bandwidth (F.3): normalized band width
+      m_bandwidth[t] = (MathAbs(sma) > 0.0) ? width / sma : 0.0;
       m_have[t] = 1;
      }
 
    bool   InSqueeze(const int t) const { return(t >= 0 && t < HB_TF_COUNT && m_squeeze[t] == 1); }
    double PctB(const int t) const { return(t >= 0 && t < HB_TF_COUNT ? m_pctB[t] : 0.5); }
+   double Bandwidth(const int t) const { return(t >= 0 && t < HB_TF_COUNT ? m_bandwidth[t] : 0.0); }
    double BbUp(const int t) const { return(t >= 0 && t < HB_TF_COUNT ? m_bbUp[t] : 0.0); }
    double BbDn(const int t) const { return(t >= 0 && t < HB_TF_COUNT ? m_bbDn[t] : 0.0); }
    double KcUp(const int t) const { return(t >= 0 && t < HB_TF_COUNT ? m_kcUp[t] : 0.0); }
@@ -131,6 +137,7 @@ public:
       for(int t = 0; t < HB_TF_COUNT; t++)
          if(m_have[t] > 0 && m_close[t].Count() >= m_bbPeriod[t])
             s += " " + TFName(t) + " %B=" + DoubleToString(m_pctB[t], 2)
+                 + " bw=" + DoubleToString(m_bandwidth[t], 4)
                  + " squeeze=" + (m_squeeze[t] == 1 ? "Y" : "n")
                  + " bb=[" + DoubleToString(m_bbDn[t], 5) + ".." + DoubleToString(m_bbUp[t], 5) + "]"
                  + " kc=[" + DoubleToString(m_kcDn[t], 5) + ".." + DoubleToString(m_kcUp[t], 5) + "]";

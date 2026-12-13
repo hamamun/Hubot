@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| Controller.mqh                                                    |
+//| MQL5/Include/HuBot/Controller.mqh                                           |
 //| HuBot - lifecycle, event flow and the decision cycle orchestration.|
 //| Sources: J (event flow), O.9 (Part 1 deliverable), A.1, E.2.      |
 //| Part 1 implements: init flow, new-bar detection, data step (1),   |
@@ -46,6 +46,7 @@ private:
    datetime           m_lastHeartbeat;
    datetime           m_lastStateSave;
    datetime           m_lastHistoryLog;
+   datetime           m_lastCalibAttempt;
 
    //--- instance lock with heartbeat (J.2) ---------------------------
    //|  lock name sanitized: symbols may contain '.', '#', '-' which are
@@ -111,7 +112,7 @@ private:
          m_historyReady = true;
          m_data.LogHistoryState();
          m_log.Info("HISTORY ready - starting calibration");
-         if(!m_cal.CalibrateAll(!m_foundState))
+         if(!m_cal.CalibrateAll(!m_foundState, m_foundState ? "restart-restore" : "start"))
            {
             m_historyReady = false;
             m_log.Warn("Calibration failed - waiting for more history");
@@ -161,15 +162,7 @@ private:
          m_log.Info("New M15 bar closed " + TimeToString(iTime(m_prof.Symbol(), PERIOD_M15, 1),
                                                         TIME_DATE | TIME_SECONDS));
 
-      //--- G.2 daily recalibration at the first M30 after rollover
-      if(m30New && DailyCalibDue())
-        {
-         m_log.Info("Daily recalibration due");
-         if(m_cal.CalibrateAll(false))
-            SaveState();
-         else
-            m_log.Warn("Daily recalibration incomplete - will retry at the next M30 close");
-        }
+      //--- daily recalibration is checked on the 1-second timer (J OnTimer row, G.2)
 
       //--- step 1: data - DataManager serves closed bars on demand;
       //|  refresh confirmations M30 -> M15 -> M5 (E.2)
@@ -210,6 +203,7 @@ public:
       m_lastHeartbeat = 0;
       m_lastStateSave = 0;
       m_lastHistoryLog = 0;
+      m_lastCalibAttempt = 0;
      }
 
    //+---------------------------------------------------------------+
@@ -223,7 +217,7 @@ public:
       m_disableRisk  = disableRisk;
 
       //--- 1. logger first so everything below can be logged
-      if(!m_log.Init(_Symbol, HB_LOG_LEVEL_DEF))
+      if(!m_log.Init(_Symbol, HB_LOG_LEVEL))
          return(false);
       m_log.Info("INPUT InpAllowTrading=" + (m_allowTrading ? "true" : "false")
                  + " InpDisableRiskManagement=" + (m_disableRisk ? "true" : "false"));
@@ -296,7 +290,8 @@ public:
       m_data.LogHistoryState();
       m_lastHistoryLog = TimeCurrent();
 
-      //--- 7. calibrator + 8. confirmations
+      //--- 7. calibrator: init, then RUN it (J OnInit order: ... verify history,
+      //|  run the Calibrator, init confirmations, lock, restore, timer)
       if(!m_cal.Init(&m_data, &m_lib, &m_prof, &m_log, m_prof.Class(), _Symbol))
         {
          m_log.Error("Calibrator initialization failed");
@@ -304,6 +299,21 @@ public:
          m_log.Close();
          return(false);
         }
+      if(m_historyReady)
+        {
+         if(!m_cal.CalibrateAll(true, "start"))
+           {
+            m_historyReady = false;
+            m_log.Warn("Initial calibration incomplete - waiting for history (will retry)");
+           }
+         else
+            m_data.PrimeBars();
+        }
+      else
+         m_log.Warn("Waiting for at least " + IntegerToString(HB_MIN_HISTORY_BARS)
+                    + " synchronized bars on M5, M15 and M30 - HuBot will wait and log, not crash");
+
+      //--- 8. init the 7 confirmations
       if(!m_conf.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_log))
         {
          m_log.Error("Confirmation aggregator initialization failed");
@@ -323,29 +333,13 @@ public:
          return(false);
         }
 
-      //--- 10. state store + restore (M); tester skips inside StateStore
+      //--- 10. restore state (M); tester skips inside StateStore
       m_state.Init(_Symbol, m_magic, &m_log);
       bool found = false;
       m_state.Load(&m_cal, found);
       m_foundState = found;
-
-      //--- 11. initial calibration once history allows it (G.2 "at start")
       if(m_historyReady)
-        {
-         if(!m_cal.CalibrateAll(!m_foundState))
-           {
-            m_historyReady = false;
-            m_log.Warn("Initial calibration incomplete - waiting for history (will retry)");
-           }
-         else
-           {
-            m_data.PrimeBars();
-            SaveState();
-           }
-        }
-      else
-         m_log.Warn("Waiting for at least " + IntegerToString(HB_MIN_HISTORY_BARS)
-                    + " synchronized bars on M5, M15 and M30 - HuBot will wait and log, not crash");
+         SaveState();   // keep the on-disk snapshot fresh so re-attach restores (test 12)
 
       //--- done (the 1-second timer is set by HuBot.mq5 OnInit)
       m_log.Info("INIT complete - decision cycle starts on the next M5 close "
@@ -378,6 +372,20 @@ public:
         {
          SaveState();
          m_log.Debug("Periodic state save");
+        }
+      //--- scheduled recalibration check (J OnTimer row; G.2 schedule: at start,
+      //|  then the first M30 bar after the daily rollover; runs before any trade
+      //|  management of the cycle, so an open trade is never managed mid-recalibration)
+      if(m_historyReady && DailyCalibDue()
+         && TimeCurrent() - m_lastCalibAttempt >= HB_CALIB_RETRY_SECS)
+        {
+         m_lastCalibAttempt = TimeCurrent();
+         m_log.Info("Daily recalibration due");
+         if(m_cal.CalibrateAll(false, "daily-schedule"))
+            SaveState();
+         else
+            m_log.Warn("Daily recalibration incomplete - retrying in "
+                       + IntegerToString(HB_CALIB_RETRY_SECS) + "s");
         }
       //--- Part 7 adds here: daily-loss check, emergency drawdown,
       //|  position expiry, spread-spike guard

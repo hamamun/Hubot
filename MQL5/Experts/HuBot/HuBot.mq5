@@ -1,10 +1,10 @@
 //+------------------------------------------------------------------+
-//| HuBot.mq5                                                         |
+//| MQL5/Experts/HuBot/HuBot.mq5                                                |
 //| Main Expert Advisor. Exactly two inputs (section L).              |
 //| Event flow per section J; every detail lives in MQL5\Include\HuBot.|
 //+------------------------------------------------------------------+
 #property copyright "HuBot"
-#property version   "0.17"
+#property version   "0.18"
 #property description "HuBot - structure-based forex trading assistant"
 
 #include <HuBot\Controller.mqh>
@@ -12,8 +12,8 @@
 //+------------------------------------------------------------------+
 //| The two inputs of section L (no others are permitted - A.8)       |
 //+------------------------------------------------------------------+
-input bool InpAllowTrading = false;              // Demo and real broker; default off
-input bool InpDisableRiskManagement = false;     // Temporary risk bypass; use only for testing
+input bool InpAllowTrading = false;           // Allow trading: false = signal-only (paper broker, no order is ever sent); true = real orders are sent (demo or real account)
+input bool InpDisableRiskManagement = false;  // Do not allow risk management to block: true = bypass ALL risk blocks (locks, halt flag, caution ladder / 3-loss probation) and keep placing orders per the forecast
 
 CHB_Controller g_controller;
 

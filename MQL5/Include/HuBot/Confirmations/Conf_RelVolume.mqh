@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| Conf_RelVolume.mqh                                                |
+//| MQL5/Include/HuBot/Confirmations/Conf_RelVolume.mqh                         |
 //| HuBot - part of the confirmation side (F.3): relative volume.     |
 //| Part 1: indicator calculations. Part 5 (5.2, 5.8) adds scoring.   |
 //+------------------------------------------------------------------+
@@ -74,13 +74,13 @@ public:
       if(!m_data.GetRates(tf, 1, 1, r))
          return;
       m_vol[t].Push((double)r[0].tick_volume);
-      //--- volRel = newest volume / median of the last N (5.8)
+      //--- volRel = newest volume / rolling AVERAGE of the last N (F.3, 5.8)
       m_volRel[t] = 0.0;
       if(m_vol[t].Count() >= m_period[t])
         {
-         double med = m_vol[t].Median(m_period[t]);
-         if(med > 0.0)
-            m_volRel[t] = m_vol[t].At(0) / med;
+         double avg = m_vol[t].Sum(m_period[t]) / m_period[t];
+         if(avg > 0.0)
+            m_volRel[t] = m_vol[t].At(0) / avg;
         }
       m_have[t] = 1;
      }

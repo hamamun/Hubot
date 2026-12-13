@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| Config.mqh                                                        |
+//| MQL5/Include/HuBot/Config.mqh                                               |
 //| HuBot - compile-time constants, enums and structs. NO inputs.     |
 //| Sources: sections C (naming), F.3 (indicator set), G.1 (library), |
 //| L (the two inputs live in HuBot.mq5 only), M (persistence).       |
@@ -8,12 +8,12 @@
 #define HUBOT_CONFIG_MQH
 
 //--- identity -----------------------------------------------------------------
-#define HB_VERSION              "0.17"
+#define HB_VERSION              "0.18"
 #define HB_PRODUCT              "HuBot"
 
 //--- folders / files (MQL5/Files/...) ----------------------------------------
 #define HB_FILES_DIR            "HuBot\\"
-#define HB_LOG_LEVEL_DEF        HB_LOG_INFO
+#define HB_LOG_LEVEL        HB_LOG_INFO
 
 //--- log levels (section L: HB_LOG_LEVEL compile-time constant) --------------
 enum ENUM_HB_LOG_LEVEL
@@ -81,6 +81,7 @@ enum ENUM_HB_BUF
 #define HB_HEARTBEAT_SECS       60         // instance-lock heartbeat staleness
 #define HB_HEARTBEAT_EVERY      10         // heartbeat write interval, seconds
 #define HB_HISTORY_RECHECK_SECS 5          // throttled history re-check while waiting
+#define HB_CALIB_RETRY_SECS     60         // retry interval for a failed daily recalibration
 #define HB_DECISION_CSV         "decisions_"
 #define HB_LOG_FILE_PREFIX      "log_"
 #define HB_STATE_PREFIX         "state_"
@@ -138,8 +139,8 @@ struct SHB_Params
    int               kcPeriod;           // 20
    double            kcMult;             // 1.5
    int               atrPeriod;          // 14
-   double            climaxRank;         // 97  (percentile of the symbol's own ranges)
-   double            spikeRank;          // 99.5
+   double            climaxRank;         // 0.97 = 97th percentile of the symbol's own ranges
+   double            spikeRank;          // 0.995 = 99.5th percentile
    int               calWindow;          // 10000 / 5000 / 3000 closed bars
    //--- class modifiers (G.1 table, used from Part 5 onward)
    double            relVolWeightMult;   // 0.8 forex, 1.2 index/stock, else 1.0
@@ -161,8 +162,10 @@ struct SHB_Params
 struct SHB_CalValues
   {
    double            medRange;           // median candle range
-   double            medBody;            // median body
+   double            medBody;            // median body length
    double            medWick;            // median dominant wick length
+   double            medBodyRatio;       // median body/range ratio (body dominance)
+   double            medWickRatio;       // median dominant-wick/range ratio
    double            medSpread;          // median bar spread
    double            medVolume;          // median tick volume
    double            atrMed;             // median ATR(14)

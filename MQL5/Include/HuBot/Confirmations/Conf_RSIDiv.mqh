@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| Conf_RSIDiv.mqh                                                   |
+//| MQL5/Include/HuBot/Confirmations/Conf_RSIDiv.mqh                            |
 //| HuBot - part of the PA side (F.3): RSI(14) + bullish/bearish     |
 //| divergence detection (Part 5 formulas 5.7).                       |
 //| Part 1: indicator calculations. Part 5 (5.2) adds the scoring.    |

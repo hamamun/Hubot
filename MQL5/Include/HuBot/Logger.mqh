@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| Logger.mqh                                                        |
+//| MQL5/Include/HuBot/Logger.mqh                                               |
 //| HuBot - levelled log (Experts tab + file) and the decision CSV.   |
 //| Sources: E.2 (module table), K (output channels, always on),      |
 //| N (logging rules).                                                |

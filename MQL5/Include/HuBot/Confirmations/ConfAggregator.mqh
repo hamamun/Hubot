@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| ConfAggregator.mqh                                                |
+//| MQL5/Include/HuBot/Confirmations/ConfAggregator.mqh                         |
 //| HuBot - holds the 7 confirmations (F.3). Part 1: lifecycle + raw  |
 //| value refresh in M30 -> M15 -> M5 order. Part 5 adds weights,    |
 //| Evaluate() and the SHB_IndicatorResult aggregation.               |
@@ -9,7 +9,7 @@
 #define HUBOT_CONFAGGREGATOR_MQH
 
 #include <HuBot\Confirmations\IConfirmation.mqh>
-#include <HuBot\Confirmations\Conf_ATRVolatility.mqh>
+#include <HuBot\Confirmations\Conf_Volatility.mqh>
 #include <HuBot\Confirmations\Conf_EMA.mqh>
 #include <HuBot\Confirmations\Conf_ZScore.mqh>
 #include <HuBot\Confirmations\Conf_RSIDiv.mqh>
@@ -27,7 +27,7 @@ class CHB_ConfAggregator
 private:
    CHB_Logger *m_log;
    //--- typed owners (deleted by exact type - no virtual destructors needed)
-   CHB_Conf_ATRVolatility *m_cATR;
+   CHB_Conf_Volatility *m_cATR;
    CHB_Conf_EMA           *m_cEMA;
    CHB_Conf_ZScore        *m_cZ;
    CHB_Conf_RSIDiv        *m_cRSI;
@@ -51,7 +51,7 @@ public:
              CHB_Calibrator *cal, CHB_Logger *log)
      {
       m_log = log;
-      m_cATR = new CHB_Conf_ATRVolatility();
+      m_cATR = new CHB_Conf_Volatility();
       m_cEMA = new CHB_Conf_EMA();
       m_cZ   = new CHB_Conf_ZScore();
       m_cRSI = new CHB_Conf_RSIDiv();
@@ -91,7 +91,7 @@ public:
    int Count() const { return(HB_CONF_COUNT); }
 
    //--- typed getters (Part 5 formulas read the raw values through these)
-   CHB_Conf_ATRVolatility *ATRVol() const { return(m_cATR); }
+   CHB_Conf_Volatility *Volatility() const { return(m_cATR); }
    CHB_Conf_EMA           *EMA() const     { return(m_cEMA); }
    CHB_Conf_ZScore        *ZScore() const  { return(m_cZ); }
    CHB_Conf_RSIDiv        *RSIDiv() const  { return(m_cRSI); }

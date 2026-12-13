@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| InstrumentProfile.mqh                                             |
+//| MQL5/Include/HuBot/InstrumentProfile.mqh                                    |
 //| HuBot - classifies the symbol, reads broker/symbol facts,        |
 //| detects the server-time offset and reports the session (feature).|
 //| Sources: I.1 (detection), I.2 (sessions, D5), F.5 (hedging),     |
@@ -40,6 +40,12 @@ private:
    int                  m_gmtOffset;      // seconds: server = GMT + offset
    bool                 m_offsetValid;
    datetime             m_offsetTime;
+   string               m_offsetHow;      // "live" | "session-fallback" | "unresolved"
+   //--- symbol session times, seconds of day (I.1 read; I.2 fallback, OPEN-3)
+   long                 m_sessionFrom;
+   long                 m_sessionTo;
+   long                 m_sessionFromGmt;
+   long                 m_sessionToGmt;
 
    //--- small helpers -------------------------------------------------
    bool ContainsAny(const string s, const string arr[])
@@ -110,6 +116,28 @@ private:
      }
 
 public:
+   CHB_InstrumentProfile()
+     {
+      m_log = NULL;
+      m_class = HB_CLASS_OTHER;
+      m_calcMode = 0;
+      m_name = ""; m_path = ""; m_curBase = ""; m_curProfit = "";
+      m_digits = 0;
+      m_pointDigits = 0;
+      m_point = 0; m_tickSize = 0; m_tickValue = 0;
+      m_contractSize = 0;
+      m_minLot = 0; m_maxLot = 0; m_stepLot = 0;
+      m_stopsLevel = 0; m_freezeLevel = 0;
+      m_fillModes = 0;
+      m_tradeMode = SYMBOL_TRADE_MODE_LONG;
+      m_gmtOffset = 0;
+      m_offsetValid = false;
+      m_offsetTime = 0;
+      m_offsetHow = "none";
+      m_sessionFrom = -1; m_sessionTo = -1;
+      m_sessionFromGmt = -1; m_sessionToGmt = -1;
+     }
+
    //--- read everything at OnInit and log the facts (tests 4 and 5) ---
    bool Init(const string symbol, CHB_Logger *log)
      {
@@ -135,6 +163,11 @@ public:
       m_freezeLevel  = SymbolInfoInteger(symbol, SYMBOL_TRADE_FREEZE_LEVEL);
       m_fillModes    = SymbolInfoInteger(symbol, SYMBOL_FILLING_MODE);
       m_tradeMode    = (ENUM_SYMBOL_TRADE_MODE)SymbolInfoInteger(symbol, SYMBOL_TRADE_MODE);
+      // session times (I.1): seconds of day; used as the offset fallback (I.2)
+      m_sessionFrom    = SymbolInfoInteger(symbol, SYMBOL_SESSION_FROM);
+      m_sessionTo      = SymbolInfoInteger(symbol, SYMBOL_SESSION_TO);
+      m_sessionFromGmt = SymbolInfoInteger(symbol, SYMBOL_SESSION_FROM_GMT);
+      m_sessionToGmt   = SymbolInfoInteger(symbol, SYMBOL_SESSION_TO_GMT);
 
       m_class = Classify(m_calcMode, m_path, m_name);
       if(m_class == HB_CLASS_OTHER)
@@ -154,21 +187,38 @@ public:
                  + " freezeLevel=" + IntegerToString(m_freezeLevel)
                  + " tradeMode=" + IntegerToString((int)m_tradeMode)
                  + " gmtOffsetSec=" + IntegerToString(m_gmtOffset)
+                 + " offsetSource=" + m_offsetHow
+                 + " sessionFrom/To=" + IntegerToString(m_sessionFrom) + "/"
+                 + IntegerToString(m_sessionTo)
+                 + " sessionFromGmt/ToGmt=" + IntegerToString(m_sessionFromGmt) + "/"
+                 + IntegerToString(m_sessionToGmt)
                  + " base/cur=" + m_curBase + "/" + m_curProfit);
       return(true);
      }
 
-   //--- server-time offset: live from TimeGMT vs TimeTradeServer (I.2),
-   //--- fallback: symbol session mapping is logged as unresolved (OPEN-3)
+   //--- server-time offset (I.2): live from TimeGMT vs TimeTradeServer;
+   //|  fallback: from the symbol's session times (OPEN-3 build detail)
    void DetectOffset()
      {
       datetime server = TimeTradeServer();
       datetime gmt    = TimeGMT();
       int off = (int)(server - gmt);
-      // normalize to a sane range (any real server offset is within +/-14h)
+      string how = "live";
+      // primary implausible -> try the symbol's session times
+      if(off > 14 * 3600 || off < -14 * 3600)
+        {
+         if(m_sessionFrom >= 0 && m_sessionFromGmt >= 0
+            && m_sessionFrom != m_sessionFromGmt)
+           {
+            off = (int)(m_sessionFrom - m_sessionFromGmt);
+            how = "session-fallback";
+           }
+        }
+      // any real server offset is within +/-14h
       if(off > 14 * 3600 || off < -14 * 3600)
         {
          m_offsetValid = false;
+         m_offsetHow   = "unresolved";
          if(m_log != NULL)
             m_log.Warn("Server-time offset detection implausible ("
                        + IntegerToString(off) + "s) - sessions treated as OFF until it settles");
@@ -177,6 +227,7 @@ public:
         {
          m_offsetValid = true;
          m_gmtOffset   = off;
+         m_offsetHow   = how;
         }
       m_offsetTime = TimeCurrent();
      }
@@ -187,6 +238,13 @@ public:
       if(TimeCurrent() - m_offsetTime >= 86400)
          DetectOffset();
      }
+
+   //--- session facts (I.1)
+   long SessionFrom()    const { return(m_sessionFrom); }
+   long SessionTo()      const { return(m_sessionTo); }
+   long SessionFromGmt() const { return(m_sessionFromGmt); }
+   long SessionToGmt()   const { return(m_sessionToGmt); }
+   string OffsetSource() const { return(m_offsetHow); }
 
    //--- I.2: session as a feature (never a filter, D5). Windows in GMT:
    //|  ASIA 00:00-09:00, LONDON 07:00-16:00, NEWYORK 12:00-21:00.

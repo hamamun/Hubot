@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| ParamLibrary.mqh                                                  |
+//| MQL5/Include/HuBot/ParamLibrary.mqh                                         |
 //| HuBot - standard parameter sets: instrument class x timeframe.    |
 //| Sources: G.1 (baseline table and class modifiers), E.2.           |
 //| Hard rule: only this module and the Calibrator supply thresholds. |
@@ -33,12 +33,14 @@ private:
       p.kcPeriod       = 20;
       p.kcMult         = 1.5;
       p.atrPeriod      = 14;
-      p.climaxRank     = 97.0;
-      p.spikeRank      = 99.5;
+      // ranks are fractions 0..1 (section 5.2.1 compares atrRank >= SpikeRank):
+      // 0.97 = 97th percentile, 0.995 = 99.5th percentile (G.1 table)
+      p.climaxRank     = 0.97;
+      p.spikeRank      = 0.995;
       p.relVolWeightMult = 1.0;
       p.regimeWeightMult = 1.0;
       p.zWeightMult      = 1.0;
-      p.spikeWaitRank    = 99.5;
+      p.spikeWaitRank    = 0.995;   // 0.99 for METAL and CRYPTO (5.2.1)
       p.widerSpreadTol   = false;
       p.exoticSpreadTighten = false;
       p.volCautionStrong = false;
@@ -70,16 +72,15 @@ private:
         {
          case HB_CLASS_FOREX_MAJOR:
          case HB_CLASS_FOREX_MINOR:
-            p.relVolWeightMult = 0.8;      // 5.5: tick volume is a weak proxy on forex
+            // G.1: weekend closure rule (default), standard weights
             break;
          case HB_CLASS_FOREX_EXOTIC:
-            p.relVolWeightMult = 0.8;
             p.widerSpreadTol   = true;
             p.exoticSpreadTighten = true;
             break;
          case HB_CLASS_METAL:
             p.volCautionStrong = true;     // spikes are common
-            p.spikeWaitRank    = 99.0;
+            p.spikeWaitRank    = 0.99;
             break;
          case HB_CLASS_INDEX:
             p.relVolWeightMult = 1.2;
@@ -91,7 +92,7 @@ private:
          case HB_CLASS_CRYPTO:
             p.regimeWeightMult = 1.1;
             p.zWeightMult      = 1.1;
-            p.spikeWaitRank    = 99.0;
+            p.spikeWaitRank    = 0.99;
             p.weekendClosure   = false;
             break;
          case HB_CLASS_STOCK:
@@ -142,10 +143,12 @@ public:
                     + " BB " + IntegerToString(p.bbPeriod) + "/" + DoubleToString(p.bbDev, 1)
                     + " KC " + IntegerToString(p.kcPeriod) + "/" + DoubleToString(p.kcMult, 1)
                     + " ATR " + IntegerToString(p.atrPeriod)
-                    + " climaxRank " + DoubleToString(p.climaxRank, 1)
-                    + " spikeRank " + DoubleToString(p.spikeRank, 1)
+                    + " climaxRank " + DoubleToString(p.climaxRank, 3)
+                    + " (p" + DoubleToString(p.climaxRank * 100.0, 0) + ")"
+                    + " spikeRank " + DoubleToString(p.spikeRank, 3)
+                    + " (p" + DoubleToString(p.spikeRank * 100.0, 1) + ")"
                     + " calWindow " + IntegerToString(p.calWindow)
-                    + " spikeWait " + DoubleToString(p.spikeWaitRank, 1)
+                    + " spikeWait " + DoubleToString(p.spikeWaitRank, 3)
                     + " relVolMult " + DoubleToString(p.relVolWeightMult, 2)
                     + " weekend=" + (p.weekendClosure ? "Y" : "N")
                     + " gapAware=" + (p.gapAware ? "Y" : "N")

@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| DataManager.mqh                                                   |
+//| MQL5/Include/HuBot/DataManager.mqh                                          |
 //| HuBot - the ONLY module that calls CopyRates / CopyBuffer (E.2).  |
 //| Closed-bar access, per-timeframe new-bar detection, history       |
 //| checks. Sources: E.2, J.1, F.2, D2 (fixed M5/M15/M30).            |

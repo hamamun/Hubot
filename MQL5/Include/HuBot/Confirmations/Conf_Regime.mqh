@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| Conf_Regime.mqh                                                   |
+//| MQL5/Include/HuBot/Confirmations/Conf_Regime.mqh                            |
 //| HuBot - part of the PA side (F.3): Efficiency Ratio (ER).         |
 //| Part 1: indicator calculations. Part 5 (5.2-5.3) adds scoring.    |
 //+------------------------------------------------------------------+

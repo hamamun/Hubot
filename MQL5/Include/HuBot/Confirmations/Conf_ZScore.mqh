@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| Conf_ZScore.mqh                                                   |
+//| MQL5/Include/HuBot/Confirmations/Conf_ZScore.mqh                            |
 //| HuBot - part of the PA side (F.3): residual z-score (Z).          |
 //| Part 1: indicator calculations. Part 5 (5.2) adds the scoring.    |
 //+------------------------------------------------------------------+

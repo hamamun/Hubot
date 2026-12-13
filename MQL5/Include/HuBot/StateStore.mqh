@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| StateStore.mqh                                                    |
+//| MQL5/Include/HuBot/StateStore.mqh                                           |
 //| HuBot - session persistence (M). Skeleton save/load: one file per |
 //| symbol+magic under MQL5\Files\HuBot\, key=value lines.            |
 //| Later Parts append their own keys - unknown keys are ignored, so  |
@@ -32,7 +32,7 @@ public:
      {
       m_log      = log;
       m_path     = HB_FILES_DIR + HB_STATE_PREFIX + HB_SanitizeName(symbol) + "_"
-                  + IntegerToString(magic) + ".txt";
+                  + IntegerToString(magic) + ".dat";
       m_inTester = (bool)MQLInfoInteger(MQL_TESTER);
       m_enabled  = !m_inTester;   // M: no state load/save in the tester
       if(m_log != NULL)

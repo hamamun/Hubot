@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| IConfirmation.mqh                                                 |
+//| MQL5/Include/HuBot/Confirmations/IConfirmation.mqh                          |
 //| HuBot - confirmation interface (Part 1 lifecycle version) and the |
 //| ring buffer used by all confirmation calculations.                |
 //| Sources: O.7 (Part 1 builds classes + calculations), F.4 (no      |
