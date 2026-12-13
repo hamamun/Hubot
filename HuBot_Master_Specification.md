@@ -1,6 +1,6 @@
 # HuBot (Human-like Bot): Master Specification
 
-**Version 0.16 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN**
+**Version 0.17 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN**
 
 > This document is built gradually. Each new Part is appended in the same format. Always give the AI builder the **whole document** and tell it which Part to build.
 
@@ -3381,24 +3381,28 @@ The Part 7 Example A trade (BUY 0.32 lots at 1.08650, `S0 = 0.00218`, TP 1.08913
 | 6 | Forecast engine, analog statistics, structure-based SL/TP/duration | **Defined (see PART 6)** |
 | 7 | Execution, risk manager (hard locks and account caution ladder per Part 4 section 4.7), trade management | **Defined (see PART 7)** |
 | 8 | **Trail stop / profit capture**: advanced trailing and profit-capture rules for open trades (extends the Part 7 management, D76; the basic structure trailing already exists in section 7.4.2) | **Defined (see PART 8)** |
-| 9 | **Dashboard panel**: design finalized with the user, then built (section K2) | **Design finalized (see K2)** |
-| 10 | Testing, walk-forward, full-set ablation, demo, small live (final validation before live) | Pending (last) |
+| 9 | **Dashboard panel** (design finalized with the user, section K2; built with the EA) | **Defined (see K2)** |
+| 10 | Testing, walk-forward, full-set ablation, demo, small live (final validation before live) | **Pending (last)** |
+
+**Phase status (0.17): the specification is complete - Parts 1 to 9 are all defined (Part 9 as the finalized dashboard design in K2), and Part 10 is the only Part not yet written. Next phase: build the EA in MQL5 from Parts 1-9 (the repository currently holds only this specification), then Part 10 - testing, walk-forward, full-set ablation, demo, small live - as the final gate before live trading.**
 
 ---
 
 ## Q. Open items (OPEN)
 
+**Triage (0.17, every item reviewed - either resolved or confirmed fine as it stands):** **Closed:** OPEN-1, OPEN-6, OPEN-11, OPEN-25. **Waiting on the user's screenshots:** OPEN-4, OPEN-7, OPEN-9 (fine as they stand - the J baselines hold until the screenshots arrive). **Waiting on build detail:** OPEN-3. **Waiting on Part 10 test and live data:** all the rest (OPEN-2, 5, 8, 10, 12-18, 20-24, 26-33) - these are J baselines and decide-after-testing questions; they are fine as they stand now and get answered by Part 10.
+
 - ~~OPEN-1~~ CLOSED: risk per trade stays a built-in constant (0.5%, up to 1.0% for very high confidence). Confirmed by the user.
 - OPEN-2: Level 3 outcome-based adaptation (section G.3): decide after the testing Part.
-- OPEN-3: Server-time and session mapping details: finalize in Part 2/3.
-- OPEN-4: The user's screenshots of real and false reversals: collect before Part 4.
+- OPEN-3: Server-time and session mapping details for the SESSION zone source: still carried in 2.14; finalize during the build (needs the broker's server-time offset).
+- OPEN-4: The user's screenshots of real and false reversals: still to collect from the user; Part 4's J baselines stand until they arrive (refine before Part 10).
 - OPEN-5: Score weights (70/30 split and per-indicator weights): calibrate after signal-only testing.
 - ~~OPEN-6~~ CLOSED: dashboard design and content (section K2) finalized with the user (0.16, D91-D94); the build happens in Part 9.
 - OPEN-7: Part 2 baseline numbers to be refined with the user's screenshots (swings, zones, phase). See 2.14.
 - OPEN-8: Keep or drop `GAP` zones for INDEX/STOCK/ENERGY: decide after testing. See 2.14.
 - OPEN-9: Part 3 story list and formulas are baselines; refine with the user's screenshots. See 3.13.
 - OPEN-10: Part 3 type weights, norm() bounds and location weights: calibrate after signal-only testing. See 3.13.
-- OPEN-11: News filter availability (calendar works live, not in the Strategy Tester). DECIDED in Part 7: the news wait stays live-only (section 7.5). See 4.18.
+- ~~OPEN-11~~ CLOSED: news filter availability - decided in Part 7: the news wait stays live-only (section 7.5). See 4.18.
 - OPEN-12: Part 4 thresholds and weights are J-tagged baselines, validated in Part 10. See 4.18.
 - OPEN-13: Counter-trend into a strong M30 trend: heavy caution (current) or full block in the first live period; decide from the shadow audit. See 4.18.
 - OPEN-14: Hard-lock numbers and account caution ladder: implemented in Part 7 as J baselines, validated in Part 10. See 4.18 and 7.13.
@@ -3412,7 +3416,7 @@ The Part 7 Example A trade (BUY 0.32 lots at 1.08650, `S0 = 0.00218`, TP 1.08913
 - OPEN-22: RRMin, EVMin, reach shares and PriorEdge are J baselines; the forecast calibration report decides. See 6.16.
 - OPEN-23: Recency weighting of analog samples. See 6.16.
 - OPEN-24: Whether shadow trades also feed the analog statistics. See 6.16.
-- OPEN-25: Whether trailing helps at all and which profile pays (ablation in Part 10, carried by OPEN-31). See 7.13.
+- ~~OPEN-25~~ CLOSED: merged into OPEN-31 (whether trailing helps and which profile pays is decided by the Part 10 ablation). See 7.13.
 - OPEN-26: Time stop closes the trade; softer alternative to test. See 7.13.
 - OPEN-27: Session-data quality for the closure rule; 12-hour long-closure definition. See 7.13.
 - OPEN-28: All Part 7 numbers are J baselines (locks, ladder, emergency stop, management values). See 7.13.
@@ -3444,6 +3448,7 @@ The Part 7 Example A trade (BUY 0.32 lots at 1.08650, `S0 = 0.00218`, TP 1.08913
 | 0.14 | **Roadmap restructured (user decision): Part 8 is now trail stop / profit capture.** Roadmap row 8 changed from "Testing, walk-forward, full-set ablation, demo, small live" to **"Trail stop / profit capture"** (advanced trailing and profit-capture rules for open trades, extending the Part 7 management of D76; the basic structure trailing already exists in section 7.4.2). The testing phase moved to **Part 10** (final validation before live), and all 17 references that pointed to "Part 8" as the testing part (D41, section 4.1 validation rule, the indicator audit, the forecast calibration, the exit-reason report, the Location Scorecard profitability note and OPEN-12/14/17/25/28/30) now point to Part 10. Dashboard (Part 9) status changed from "last" to "after Part 8"; wordings in sections A.9, D22 and K2 updated accordingly. The new Part 8 section itself is to be written next (research and expert opinion on the trailing process were produced in this session) |
 | 0.15 | **Part 8 added: Trail Stop and Profit Capture.** Three trail profiles picked once at fill from data HuBot already has — PATIENT (calm trend), GUARDED (choppy trend / transition), NOTRAIL (sideways range; D84, D88) — using the M30 phase and the symbol's own Efficiency-Ratio rank (ChopThreshold 0.40, J). The trail sleeps until break-even, which gains a third trigger: profit >= 1.0R (D85). After break-even the stop is the highest of up to five floors (D86): F1 break-even, F2 the existing structure trail, F3 a leash that caps the give-back behind the best price, F4 milestone stair locks, and F5 the near-target profit capture (lock 60% of open profit from 70% of the way to the TP, 75% from 85%). All floors are R- or TP-share based, so one rule set fits every symbol (D87), mirrored for buys and sells (D89). New module `CHB_TrailManager` computes stops only; `CHB_TradeManager` applies them with the unchanged Part 7 guarantees (stop only in favor, TP never moved, no partials). Profile numbers are J baselines validated in Part 10 (D90, OPEN-31/32/33). Sections E.1, E.2, D76, 7.1.1, 7.1.6 (record), 7.4.2, roadmap row 8 status and OPEN-25 updated |
 | 0.16 | **Part 9 dashboard design finalized with the user (section K2, D91-D94).** One read-only panel, top-left, in fixed group order: header line (version, HEDGING, DEMO/REAL + account number, server clock), symbol line (class, OPEN/CLOSED/PAUSED, live spread), SETTINGS (the two inputs), MARKET (trend + steady/choppy, support, resistance), FORECAST (exactly 2 rows: colored BUY/SELL, then entry/lot/SL/TP with money and duration), TRADE (exactly 3 rows: colored BUY/SELL + LIMIT/OPEN, then entry/lot/SL/TP/P-L/To-target with ask-or-bid live at the end, then bars x/x and minutes; HuBot's own trades only), EVENTS / ACTION (one neutral row for the latest forecast decision and one for the latest trading event), HISTORY (signals, wins, losses, colored net). Appearance locked to the user's reference picture: solid panel `C'0,43,54'`, text `C'131,148,150'`, separators `C'46,81,90'`, Segoe UI 11 (headers, double-drawn) / 10 (body); only BUY/SELL words in FORECAST/TRADE and profit/loss values are colored. Hard rule: the panel measures every row with `TextGetSize` and auto-sizes - no truncation, no overlap (K2-T1). Refresh: 1 Hz timer + new-bar + events, rewriting only changed text; constant object count; no new inputs. OPEN-6 closed; A.9, D22, E.1 and roadmap row 9 updated |
+| 0.17 | **Roadmap and open-items review (user request); full-file audit.** Section P: row 9 status unified to **Defined (see K2)** (topic now notes the build comes with the EA), row 10 status bolded, and a standing **phase status** paragraph added - the specification is complete through Part 9, the next phase is building the EA from Parts 1-9, and Part 10 is the last gate. Section Q: a triage note added; OPEN-11 closed (news wait decided in Part 7); OPEN-25 closed (merged into OPEN-31); OPEN-3 reworded (still carried in 2.14, finalize during the build); OPEN-4 reworded (the "before Part 4" deadline passed - Part 4 J baselines stand until the screenshots arrive); all remaining items confirmed fine as they stand (user screenshots: 4/7/9; Part 10 data: the rest). Audit results: decisions D1-D94 complete with no gaps, every numeric section reference (2.14, 3.13, 4.18, 5.16, 6.16, 7.13, 8.9, 4.7, 7.4.2, 7.5, G.3) resolves, every "Part 8" mention means the trail stop, changelog 0.1-0.17 aligned with the header |
 
 ---
 
