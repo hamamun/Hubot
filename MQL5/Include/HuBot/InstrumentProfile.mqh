@@ -135,6 +135,44 @@ public:
       m_sessionFromGmt = -1; m_sessionToGmt = -1;
      }
 
+   //--- server-time offset (I.2): live from TimeGMT vs TimeTradeServer;
+   //|  fallback: from the symbol's session times (OPEN-3 build detail).
+   //|  Defined above Init(): MQL5 resolves same-class calls only to
+   //|  methods already declared (same reason as LogThreshold/WriteCsvRaw).
+   void DetectOffset()
+     {
+      datetime server = TimeTradeServer();
+      datetime gmt    = TimeGMT();
+      int off = (int)(server - gmt);
+      string how = "live";
+      // primary implausible -> try the symbol's session times
+      if(off > 14 * 3600 || off < -14 * 3600)
+        {
+         if(m_sessionFrom >= 0 && m_sessionFromGmt >= 0
+            && m_sessionFrom != m_sessionFromGmt)
+           {
+            off = (int)(m_sessionFrom - m_sessionFromGmt);
+            how = "session-fallback";
+           }
+        }
+      // any real server offset is within +/-14h
+      if(off > 14 * 3600 || off < -14 * 3600)
+        {
+         m_offsetValid = false;
+         m_offsetHow   = "unresolved";
+         if(m_log != NULL)
+            m_log.Warn("Server-time offset detection implausible ("
+                       + IntegerToString(off) + "s) - sessions treated as OFF until it settles");
+        }
+      else
+        {
+         m_offsetValid = true;
+         m_gmtOffset   = off;
+         m_offsetHow   = how;
+        }
+      m_offsetTime = TimeCurrent();
+     }
+
    //--- read everything at OnInit and log the facts (tests 4 and 5) ---
    bool Init(const string symbol, CHB_Logger *log)
      {
@@ -191,42 +229,6 @@ public:
                  + IntegerToString(m_sessionToGmt)
                  + " base/cur=" + m_curBase + "/" + m_curProfit);
       return(true);
-     }
-
-   //--- server-time offset (I.2): live from TimeGMT vs TimeTradeServer;
-   //|  fallback: from the symbol's session times (OPEN-3 build detail)
-   void DetectOffset()
-     {
-      datetime server = TimeTradeServer();
-      datetime gmt    = TimeGMT();
-      int off = (int)(server - gmt);
-      string how = "live";
-      // primary implausible -> try the symbol's session times
-      if(off > 14 * 3600 || off < -14 * 3600)
-        {
-         if(m_sessionFrom >= 0 && m_sessionFromGmt >= 0
-            && m_sessionFrom != m_sessionFromGmt)
-           {
-            off = (int)(m_sessionFrom - m_sessionFromGmt);
-            how = "session-fallback";
-           }
-        }
-      // any real server offset is within +/-14h
-      if(off > 14 * 3600 || off < -14 * 3600)
-        {
-         m_offsetValid = false;
-         m_offsetHow   = "unresolved";
-         if(m_log != NULL)
-            m_log.Warn("Server-time offset detection implausible ("
-                       + IntegerToString(off) + "s) - sessions treated as OFF until it settles");
-        }
-      else
-        {
-         m_offsetValid = true;
-         m_gmtOffset   = off;
-         m_offsetHow   = how;
-        }
-      m_offsetTime = TimeCurrent();
      }
 
    //--- refresh the offset once a day (called at the daily calibration)
