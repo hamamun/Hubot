@@ -1,6 +1,6 @@
 # HuBot (Human-like Bot): Master Specification
 
-**Version 0.12 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine) and Part 7 (Execution, Risk and Trade Management) | Status: decisions locked unless marked OPEN**
+**Version 0.16 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN**
 
 > This document is built gradually. Each new Part is appended in the same format. Always give the AI builder the **whole document** and tell it which Part to build.
 
@@ -15,8 +15,8 @@
 5. After each module, give a short **self-test checklist** (what to attach, what the Experts log should show).
 6. Language is **MQL5** only. Compile with zero errors and zero warnings.
 7. Never add an indicator or rule that is not in this document without proposing it first.
-8. **HuBot has zero user inputs.** Never declare an `input` variable. Every threshold comes from the Parameter Library (section G), the Calibrator, or a compile-time constant in `Config.mqh`.
-9. **HuBot draws no lines, boxes, arrows, zones or price-area marks on the chart.** The only on-chart element ever allowed is the dashboard panel, which is built last (Part 9) after its design is approved (sections K and K2). Do not build any dashboard code before then. The Experts log and the decision CSV are always on.
+8. **HuBot has exactly two user inputs** (D17, D81, D82): `InpAllowTrading` and `InpDisableRiskManagement`, declared at the top of `HuBot.mq5` (section L). Never declare any other `input` variable. Every strategy threshold comes from the Parameter Library (section G), the Calibrator, or a compile-time constant in `Config.mqh`.
+9. **HuBot draws no lines, boxes, arrows, zones or price-area marks on the chart.** The only on-chart element ever allowed is the dashboard panel, whose design was approved by the user in 0.16 (section K2, D91-D94); it is built in Part 9. Do not build any dashboard code before Part 9. The Experts log and the decision CSV are always on.
 10. Keep the closed-bar discipline (section F.2) in every module.
 
 ---
@@ -30,7 +30,7 @@ HuBot is a single Expert Advisor that trades like an expert discretionary trader
 - HuBot detects a **real reversal** (not a false one), forecasts the likely movement, and produces a trade plan: **entry, lot size, stop loss, take profit, and duration in bars**.
 - It places and manages orders automatically.
 - It trades **both directions** (buy and sell).
-- It is **fully automatic**: it detects the instrument, picks the standard parameter set for that instrument class and timeframe, and calibrates itself from the symbol's own history. The user changes nothing.
+- It is **fully automatic**: it detects the instrument, picks the standard parameter set for that instrument class and timeframe, and calibrates itself from the symbol's own history. Apart from the two trading switches (section L), the user changes nothing.
 
 **Honesty rule:** nobody can see where the market will go. HuBot's forecast is a trade plan based on structure, history and measured statistics, not a prophecy. Success is judged only by testing (expectancy, profit factor, drawdown, number of trades).
 
@@ -50,7 +50,7 @@ HuBot is a single Expert Advisor that trades like an expert discretionary trader
 | Expert folder | `MQL5/Experts/HuBot/` |
 | Files folder | `MQL5/Files/HuBot/` |
 
-There are no `Inp` input variables (see D17).
+There are exactly two `Inp` input variables (see D17, D81, D82): `InpAllowTrading` and `InpDisableRiskManagement`. No other input variable may ever be declared.
 
 ---
 
@@ -69,17 +69,20 @@ There are no `Inp` input variables (see D17).
 | D9 | Indicators | **The complete confirmation set of 7 indicators is active from the first release** (section F.3). It is not introduced one by one |
 | D10 | Indicator rules | Must not repaint, must carry distinct information, closed-bar only. Value is verified once, offline, by the developer (full-set ablation in the testing Part); the result adjusts weights in code, never by the user |
 | D11 | Custom indicators | Implemented as **our own classes inside the EA** (no external .ex5 or Market indicators) |
-| D12 | Development method | **Signal-only mode first** (log but don't trade), then compare with the user's judgment using the decision log |
+| D12 | Development method | **Signal-only mode first** (log but don't trade; the default state of `InpAllowTrading`, D81), then compare with the user's judgment using the decision log |
 | D13 | Rule modeling | The user provides screenshots of "real" vs "false" reversals to calibrate the rules |
 | D14 | Account type | **Hedging accounts only.** On a netting account HuBot refuses to start and logs a clear error |
 | D15 | Forecast | Trade plan from structure and measured history (section H). Minimum reward:risk gate |
 | D16 | Honesty rule | No guaranteed accuracy is claimed; testing decides |
-| D17 | User inputs | **Zero inputs.** No settings dialog. Everything is automatic or a standard built-in value |
+| D17 | User inputs | **Exactly two inputs, no settings dialog** (amended in v0.13): `InpAllowTrading` (default false) and `InpDisableRiskManagement` (default false). Everything else is automatic or a standard built-in value |
 | D18 | Parameters | **Parameter Library** (standard set per instrument class and per timeframe, coded) + **Calibrator** (self-calibration from the symbol's own history). See section G |
 | D19 | Stops and targets | **Structure-based and statistics-based, not ATR multiples.** ATR is only a measuring unit and a spike filter. See section H |
 | D20 | Chart visuals | **No lines, boxes, arrows, zones or labels on the price chart.** The **Experts log and decision CSV are always on** (they cannot be switched off) |
-| D21 | Risk constants | Built-in standard values in `Config.mqh` (section L). No inputs. Confirmed by the user |
-| D22 | Dashboard | A **display panel/dashboard is wanted**. Its content and design are finalized together with the user and it is built **last (Part 9)**. See section K2 |
+| D21 | Risk constants | Built-in standard values in `Config.mqh` (section L). No strategy inputs. Confirmed by the user |
+| D22 | Dashboard | A **display panel/dashboard is wanted**. Its content and design were finalized together with the user (0.16, D91-D94) and it is built **in Part 9**. See section K2 |
+| D81 | Allow trading | `input bool InpAllowTrading` (default **false**). false = signal-only: the full chain runs on the paper broker, no order is ever sent. true = real orders are sent (demo or real account, D83). The only switch that turns trading on |
+| D82 | Risk-management bypass | `input bool InpDisableRiskManagement` (default **false**). true = every risk-management **placement** block is bypassed (hard money locks, halt flag, emergency close-all, open-risk/margin/closure policy, account caution ladder including the 2-loss step and the 3-loss probation): HuBot keeps placing orders per the forecast. SYSTEM checks and open-trade management are never bypassed. See section L |
+| D83 | Accounts | The build works on **demo and real accounts from the beginning**: no compile-time account allowance (`HB_ALLOW_REAL_ACCOUNT` removed) and no later on/off switch. `InpAllowTrading` is the only switch |
 
 ---
 
@@ -88,7 +91,7 @@ There are no `Inp` input variables (see D17).
 ### E.1 Folder and file layout (exact names)
 
 ```
-MQL5/Experts/HuBot/HuBot.mq5                    // events only, no logic
+MQL5/Experts/HuBot/HuBot.mq5                    // the two inputs (section L) + event forwarding, no logic
 MQL5/Include/HuBot/Config.mqh                   // compile-time constants, enums, structs (NO inputs)
 MQL5/Include/HuBot/Logger.mqh
 MQL5/Include/HuBot/InstrumentProfile.mqh
@@ -130,13 +133,14 @@ MQL5/Include/HuBot/Forecast/PlanAudit.mqh       // Part 6
 MQL5/Include/HuBot/RiskManager.mqh
 MQL5/Include/HuBot/OrderExecutor.mqh
 MQL5/Include/HuBot/TradeManager.mqh              // Part 7
+MQL5/Include/HuBot/TrailManager.mqh              // Part 8 (trail profiles and profit floors)
 MQL5/Include/HuBot/Broker.mqh                   // Part 7 (CHB_IBroker interface)
 MQL5/Include/HuBot/VirtualBroker.mqh            // Part 7 (paper trading used by signal-only mode)
 MQL5/Include/HuBot/TradeLedger.mqh              // Part 7 (closed-trade records, account-wide statistics)
 MQL5/Include/HuBot/MarketClock.mqh              // Part 7 (closure windows from symbol sessions, news calendar wrapper)
 MQL5/Include/HuBot/StateStore.mqh               // persistence
 MQL5/Include/HuBot/Controller.mqh               // orchestrates everything
-MQL5/Include/HuBot/Dashboard.mqh                // Part 9 only: display panel (not built before design approval)
+MQL5/Include/HuBot/Dashboard.mqh                // Part 9: display panel (design approved in 0.16, K2; build only in Part 9)
 Docs/ParameterRegister.md                       // maintained by the builder from Part 4 onward (every parameter tagged S/T/J)
 ```
 
@@ -161,6 +165,7 @@ Docs/ParameterRegister.md                       // maintained by the builder fro
 | RiskManager | `CHB_RiskManager` | Lot sizing, loss limits, filters, kill switch |
 | OrderExecutor | `CHB_OrderExecutor` | The only code allowed to send, modify or close orders |
 | TradeManager | `CHB_TradeManager` | Structure-based break-even, trailing, invalidation and time exits |
+| TrailManager | `CHB_TrailManager` | Picks the trail profile (PATIENT / GUARDED / NOTRAIL) and computes the stop floors; TradeManager applies them (Part 8) |
 | Broker (interface) | `CHB_IBroker` | Common interface of the real broker (`CHB_OrderExecutor`) and the paper broker (`CHB_VirtualBroker`) (Part 7) |
 | VirtualBroker | `CHB_VirtualBroker` | Paper trading used by signal-only mode; sends no order (Part 7) |
 | TradeLedger | `CHB_TradeLedger` | Closed-trade records and account-wide statistics (Part 7) |
@@ -233,7 +238,7 @@ At `OnInit` check `ACCOUNT_MARGIN_MODE`. If it is not `ACCOUNT_MARGIN_MODE_RETAI
 
 ## G. Parameters: Library + Calibrator (D17, D18)
 
-**There are no user inputs.** HuBot gets its numbers from three levels.
+**There are no strategy inputs** (the only inputs are the two trading switches of section L). HuBot gets its numbers from three levels.
 
 ### G.1 Level 1: Parameter Library (standard sets, coded)
 `CHB_ParamLibrary::Get(instrumentClass, timeframe)` returns a struct `SHB_Params` with the standard values for that instrument class and timeframe. The library is a coded table, one row per (class, timeframe), with class-specific modifiers on top of a base set.
@@ -347,7 +352,7 @@ A trade is allowed only if the current spread is **both** below the symbol's own
 ### I.1 Detection method
 Read at `OnInit`: `SYMBOL_TRADE_CALC_MODE`, `SYMBOL_PATH`, `SYMBOL_CURRENCY_BASE / PROFIT`, digits, contract size, tick size and value, volume min/max/step, stops level, freeze level, filling modes, trade mode, session times.
 
-Classify by calc mode first, then path and name heuristics (XAU/XAG = metal, a known index list, BTC/ETH = crypto, a major-pairs list, and so on). If uncertain, use `OTHER` (conservative set) and log a warning. There is no manual override (zero inputs).
+Classify by calc mode first, then path and name heuristics (XAU/XAG = metal, a known index list, BTC/ETH = crypto, a major-pairs list, and so on). If uncertain, use `OTHER` (conservative set) and log a warning. There is no manual override (no strategy inputs).
 
 ### I.2 Session handling (D5)
 No session blocking. `CHB_InstrumentProfile` exposes `GetSession(time)` returning `ASIA / LONDON / NEWYORK / OVERLAP / OFF`. The server-time offset is detected automatically (live: from the difference between `TimeGMT()` and `TimeTradeServer()`; fallback: from the symbol's session times and the daily rollover). The session is stored with each decision record as a feature for later analysis. Liquidity protection comes from the spread limit and relative volume, not the clock.
@@ -358,7 +363,7 @@ No session blocking. `CHB_InstrumentProfile` exposes `GetSession(time)` returnin
 
 | Event | Action |
 |---|---|
-| `OnInit` | Check hedging account, build instrument profile, load library set, create DataManager and handles for M5/M15/M30, verify history is synchronized, run the Calibrator, init the 7 confirmations, acquire the one-instance-per-symbol lock, restore state, set a 1-second timer |
+| `OnInit` | Read the two inputs and log their values, check hedging account, build instrument profile, load library set, create DataManager and handles for M5/M15/M30, verify history is synchronized, run the Calibrator, init the 7 confirmations, acquire the one-instance-per-symbol lock, restore state, set a 1-second timer |
 | `OnTick` | Cheap work only: update safety (daily loss, drawdown, spread, kill switch), detect new bars. If a new M5 bar closed, run the decision cycle |
 | Decision cycle (per new M5 bar) | 1. Update data → 2. Structure and zones (M15/M30 only when their bar closed) → 3. Candle reading → 4. Reversal state machine → 5. Confirmations → 6. Forecast → 7. Risk check → 8. Order or manage → 9. Log |
 | `OnTimer` | Pending-order expiry, connection and trading-allowed check, scheduled recalibration check, periodic state save, dashboard refresh (Part 9 only) |
@@ -400,39 +405,114 @@ struct SHB_Forecast
 
 ---
 
-## K2. Dashboard panel (D22): to be finalized together, built last (Part 9)
+## K2. Dashboard panel (D22, Part 9): design FINALIZED with the user
 
-**Status:** wanted by the user; design not yet decided. It sits at the bottom of the work list so that the engine is finished first and the panel can show real data.
+**Status:** design approved by the user (change log 0.16, decisions D91-D94). The panel is **built in Part 9** (`MQL5/Include/HuBot/Dashboard.mqh`, `CHB_Dashboard`). It is **read-only**: it displays state and never changes any trading logic, order or risk decision.
 
-**Known requirements:**
-- A clean, nicely designed **display panel**, not drawings on the price area.
-- Read-only: it shows information and never changes any trading logic or state.
-- Light on resources: it refreshes on a new bar or at most once per second, and redraws only values that changed.
-- It must not interfere with the user's view of the candles (placed in a corner or margin, size to be decided).
+### K2.1 Placement and rendering rules
 
-**Candidate content (to be chosen together in Part 9):**
-- Identity and status: HuBot version, mode (signal-only/trade), account type, detected instrument class, connection/trading-allowed state
-- Market read: trend phase on M30 / M15 / M5, nearest key zones, session
-- Reversal engine: current state (WATCHING / CANDIDATE / CONFIRMED / none), direction, confidence, price-action vs indicator score
-- Indicator panel: the 7 indicators with their current score or veto
-- Forecast: entry, SL, TP, lot size, duration in bars, reasons in short words
-- Open trade: direction, entry, SL/TP, current profit, bars elapsed vs forecast duration
-- Risk: today's result, daily-loss usage, drawdown usage, consecutive losses, pause/halt status
-- Calibration: last calibration time and key calibrated values
-- Last decisions: the last few accepted/rejected signals with the reason
+- Top-left corner of the chart: `CORNER_LEFT_UPPER`, panel origin `(12, 12)`. Fixed in screen space - scrolling or zooming the chart does not move it, and it never covers the middle of the price area.
+- Objects: one solid background rectangle, 1-px separator rectangles, and text labels. Every object: `OBJPROP_SELECTABLE=false`, `OBJPROP_HIDDEN=true`, `OBJPROP_BACK=false` (above the candles; the user cannot drag or select them). No other chart objects ever exist (D20).
+- **No truncation, no overlap (hard rule, D93):** every row is measured with `TextGetSize()`; the panel width = longest row + 2 x padding; rows advance by fixed vertical steps (font height + gap). Whenever a row's text gets longer, the panel re-measures and widens **before** the text is written. Test K2-T1 proves it with the longest realistic strings.
 
-**Open design questions for Part 9:** layout and size, colors and theme (light/dark), which items above to include, whether it can be collapsed, and whether it is shown in the Strategy Tester's visual mode.
+### K2.2 Appearance (locked to the user's reference picture, D92)
+
+| Element | Value |
+|---|---|
+| Panel background, solid | `C'0,43,54'` (#002B36) |
+| All text | `C'131,148,150'` (#839496) |
+| Separator lines (1 px) | `C'46,81,90'` (#2E515A) |
+| Font | `Segoe UI` - headers **size 11**, all other text **size 10** |
+| Header weight | chart labels have no bold flag: headers are drawn twice, offset by 1 px |
+| BUY / SELL words | BUY `C'38,166,91'`, SELL `C'229,72,77'` - **only** in the FORECAST and TRADE groups; inside the EVENTS / ACTION rows these words stay neutral |
+| Profit / Loss number | profit `C'38,166,91'`, loss `C'229,72,77'` |
+| Everything else | neutral text color - no other color anywhere (warnings included) |
+
+### K2.3 Layout (exact, top to bottom)
+
+```text
+HUBOT v0.16 · HEDGING · DEMO (12345678) · 14:32:05                  [header, 11]
+XAUUSD · METAL · OPEN · spread 12                                    [10]
+────────────────────────────────────────────────────────────
+SETTINGS                                                            [11]
+Auto-ON · Risk bypass-OFF                                           [10]
+────────────────────────────────────────────────────────────
+MARKET                                                              [11]
+Up (steady) · Support 2,632 · Resistance 2,652                      [10]
+────────────────────────────────────────────────────────────
+FORECAST                                                            [11]
+BUY                                                                 [10] colored
+Entry 2,640.50 · Lot 0.32 · SL 2,637.50 (-$68.40) · TP 2,651.80 (+$118.20) · ~22 bars (~110 min)   [10]
+────────────────────────────────────────────────────────────
+TRADE                                                               [11]
+BUY · LIMIT                                                         [10] colored
+Entry 2,640.10 · Lot 0.32 · SL 2,637.50 (-$68.40) · TP 2,651.80 (+$118.20) · P/L +$42.10 · To target +$36.10 · ask 2,645.40   [10] P/L colored; ask/bid always last
+bars 7/22 · 35/110 min                                              [10]
+────────────────────────────────────────────────────────────
+EVENTS / ACTION                                                     [11]
+Forecast · 14:05 BUY · skipped: target too close                    [10] neutral
+Trading · 14:12 BUY limit filled @ 2,640.10                         [10] neutral
+────────────────────────────────────────────────────────────
+HISTORY                                                             [11]
+5 signals · 2W / 1L · +$96.40                                       [10] net follows profit/loss colors
+```
+
+### K2.4 Group rules (what each line shows, and its states)
+
+1. **Header (11):** `HUBOT v{version} · HEDGING · {DEMO|REAL} ({account number}) · {server time}`. The clock comes from `TimeTradeServer()` and ticks every second; DEMO/REAL from `AccountInfoInteger(ACCOUNT_TRADE_MODE)`.
+2. **Symbol line (10):** `{symbol} · {instrument class} · {OPEN|CLOSED|PAUSED} · spread {n}`. The spread updates every second; PAUSED shows when HuBot is paused (safety halt, halt flag, market closed).
+3. **SETTINGS (11 + one 10):** `Auto-{ON|OFF (paper)} · Risk bypass-{OFF|ON}` - straight from the two inputs `InpAllowTrading` / `InpDisableRiskManagement`.
+4. **MARKET (11 + one 10):** `{Up|Down|Side} ({steady|choppy}) · Support {price} · Resistance {price}` - the M30 trend phase and Efficiency-Ratio rank (Part 2), support/resistance = nearest key zones below/above price (Part 2). No level yet - `—`.
+5. **FORECAST (11, exactly two rows):**
+   - row 1: `BUY` or `SELL` (colored); no forecast - `Waiting for a setup` (neutral).
+   - row 2: `Entry {p} · Lot {l} · SL {p} ({money}) · TP {p} ({money}) · ~{N} bars (~{N} min)`; no forecast - `—`.
+6. **TRADE (11, exactly three rows) - HuBot's own positions only** (magic-number filtered; manual trades are never displayed):
+   - row 1: `{BUY|SELL} · {LIMIT|OPEN}` (direction colored) - `LIMIT` until the order fills, then `OPEN`; no trade - `no open trade (auto)`.
+   - row 2: `Entry {p} · Lot {l} · SL {p} ({money}) · TP {p} ({money}) · P/L {money} · To target {money} · {ask|bid} {price}` - **ask for a BUY, bid for a SELL, always the last item, live every second**; P/L colored by sign; no trade - `—`.
+   - row 3: `bars {x}/{N} · {x}/{N} min` - bars update on every M5 close, minutes every second; no trade - `—`.
+7. **EVENTS / ACTION (11, exactly two rows)** - the one most important / latest line each, newest first, **fully neutral text**:
+   - row 1 (forecast): `Forecast · {HH:MM} {latest important forecast decision}`.
+   - row 2 (trading): `Trading · {HH:MM} {latest important trade event}`.
+   - nothing yet - `none yet`. Source: decision CSV + trade records (last entries).
+8. **HISTORY (11 + one 10):** `{N} signals · {W}W / {L}L · {net}` - today's tally from `TradeLedger`; the net number is a profit/loss value and follows the profit/loss colors.
+
+Money values use the account currency (`AccountCurrency()`), prices use `_Digits`, and both bars and minutes are always shown.
+
+### K2.5 Refresh and resources (D94)
+
+- `OnTimer` at **1 Hz**: clock, spread, ask/bid, P/L, minutes, history net.
+- On each **new bar (M5 close)**: bars `x/x`, market trend/levels, forecast rows if changed.
+- On **events** (fill, decision, state change): the two EVENTS / ACTION rows and the forecast/trade rows.
+- Text is written **only when it changed** (guarded `SetString`) - no flicker; the panel re-measures only when a row got longer.
+- The object count is constant for the EA's lifetime (created once in `Init`, updated in place) - no leaks.
+- The dashboard never calls any risk, order or state-changing function (read-only proof: test K2-T5).
+
+### K2.6 Deliverables and acceptance tests (Part 9)
+
+**Deliverables:** `MQL5/Include/HuBot/Dashboard.mqh` (`CHB_Dashboard`: `Init`, `Refresh`, `Shutdown`, measurement helper), wired into `CHB_Controller` and the `OnTimer` refresh. **No new inputs** - the EA keeps exactly the two inputs of section L.
+
+**Tests:**
+- **K2-T1 - fits, always:** with the longest realistic strings (5-digit symbols, 8-digit prices, large money values, 7-digit account numbers) every row satisfies `TextGetSize() <= panel width - 2 x padding` and the vertical steps never overlap.
+- **K2-T2 - chart stays clean:** the object list is exactly panel + separators + labels; every object is non-selectable; no `Comment()`, no lines, arrows or zones.
+- **K2-T3 - color rule:** only the FORECAST/TRADE direction words and profit/loss numbers differ from the base text color; the EVENTS / ACTION rows are fully neutral.
+- **K2-T4 - manual trades hidden:** positions carrying a foreign magic number never appear in the TRADE group.
+- **K2-T5 - read-only:** with the dashboard on versus off, the hash of RiskManager / TradeState / PlanAudit state is identical after 1000 refreshes.
+- **K2-T6 - light:** object count constant and refresh rate <= 1 Hz across a 24-hour run; no memory growth.
+- **K2-T7 - states:** DEMO/REAL and account number correct; PAUSED appears on halt; `Risk bypass-ON` appears; empty states render for no forecast / no trade / no events.
+- **K2-T8 - live values:** spread, ask/bid, P/L and clock tick at 1 Hz; bars `x/x` increments on each M5 close.
 
 ---
 
-## L. Compile-time constants in `Config.mqh` (replaces all inputs)
+## L. The two inputs and the compile-time constants in `Config.mqh`
+
+**HuBot has exactly two inputs (D17, D81, D82).** They are declared at the top of `HuBot.mq5` and passed to `CHB_Controller::Init` at startup. No other `input` variable may exist anywhere in the code. Everything else remains a compile-time constant in `Config.mqh` or comes from section G.
 
 ```cpp
-// Build mode (changed by the owner at compile time, not by a user setting)
-#define HB_MODE_SIGNAL_ONLY    0
-#define HB_MODE_TRADE          1
-#define HB_BUILD_MODE          HB_MODE_SIGNAL_ONLY   // default for development
-#define HB_ALLOW_REAL_ACCOUNT  false                 // must be true to trade on a real account
+// --- The ONLY two inputs in the entire EA (D17, D81, D82) ---
+input bool InpAllowTrading = false;           // Allow trading: false = signal-only (paper broker, no order is ever sent); true = real orders are sent (demo or real account)
+input bool InpDisableRiskManagement = false;  // Do not allow risk management to block: true = bypass ALL risk blocks (locks, halt flag, caution ladder / 3-loss probation) and keep placing orders per the forecast
+
+// --- Compile-time constants in Config.mqh (no inputs) ---
 #define HB_LOG_LEVEL           HB_LOG_INFO
 
 // Built-in standard risk values (baseline). Philosophy (Part 4, section 4.7): few HARD locks, short waits,
@@ -457,10 +537,15 @@ struct SHB_Forecast
 #define HB_MAGIC_BASE          20260000
 ```
 
-Behavior with no inputs:
-- **On/off** is the terminal's Algo Trading button and attaching/removing the EA.
-- **Signal-only vs trade** is the compile-time build mode. In `HB_MODE_TRADE` on a real account, trading is blocked unless `HB_ALLOW_REAL_ACCOUNT` is true.
-- **Drawdown halt** is stored in the shared flag file `MQL5/Files/HuBot/halt_<account>.flag`, which every HuBot instance obeys and which survives restarts. Manual reset means deleting that file (Part 7).
+Behavior of the two inputs:
+- **Analysis on/off** is the terminal's Algo Trading button and attaching/removing the EA.
+- **`InpAllowTrading` (D81):** `false` (default) = signal-only: the full chain runs on the paper broker (`CHB_VirtualBroker`), producing complete trades, results and statistics, and **no order is ever sent**. `true` = real orders are sent through `CHB_OrderExecutor`.
+- **Demo or real account (D83):** with `InpAllowTrading = true` the build trades on a **demo account and on a real account from the very beginning — no compile-time allowance (`HB_ALLOW_REAL_ACCOUNT` and `HB_BUILD_MODE` are removed), no later switch to enable anything.** The account type never gates execution.
+- **`InpDisableRiskManagement` (D82):** `false` (default) = all risk protection behaves exactly as specified (hard locks, halt flag file, account caution ladder). `true` = HuBot **bypasses every risk-management placement block** and keeps placing orders per the forecast:
+  - **bypassed:** `DAILY`, `DRAWDOWN`, `EMERGENCY` (no close-all; the halt flag is neither written nor obeyed), `OPEN_RISK`, the 50% `MARGIN` policy, `CLOSURE_WINDOW`, and the whole account caution ladder — `GetAccountCaution` returns `thresholdAdd 0` / `riskMult 1.0`, so there is no daily-loss step, no drawdown step, no 2-loss step and no 3-loss probation;
+  - **never bypassed:** `SYSTEM` checks (hedging account, trading allowed, market open, history ready, valid quotes, kill switch), physical broker limits (volume min/max/step, actual free margin, stops and freeze levels — the broker can still reject an order), the Part 6 forecast gates F1 to F9 (they *are* the forecast), and the management of open trades (server SL/TP, invalidation exit, time stop, break-even, trailing);
+  - every bypassed block is logged as a **WARNING** each time it would have fired, and the bypass applies only to **placing new orders** — open trades keep being managed normally.
+- **Drawdown halt** (when not bypassed) is stored in the shared flag file `MQL5/Files/HuBot/halt_<account>.flag`, which every HuBot instance obeys and which survives restarts. Manual reset means deleting that file (Part 7).
 - All strategy thresholds come from section G.
 
 ---
@@ -497,11 +582,11 @@ On start it restores state and **re-adopts open positions by magic number**, rec
 6. `Calibrator.mqh` (market statistics: range, wick/body, ATR, spread, volume percentiles; clamp and smoothing rules)
 7. `IConfirmation.mqh` + `ConfAggregator.mqh` + the 7 confirmation classes (Part 1 builds the classes and their indicator calculations; their use in scoring is completed in Part 5)
 8. `StateStore.mqh` (skeleton save/load)
-9. `Controller.mqh` and `HuBot.mq5`
+9. `Controller.mqh` and `HuBot.mq5` (declares the two inputs of section L and forwards them to the Controller)
 
 **Acceptance tests (all must pass):**
 1. Compiles with 0 errors and 0 warnings.
-2. The EA's Inputs tab is **empty** (no `input` variables anywhere in the code).
+2. The EA's Inputs tab contains **exactly two inputs** — `InpAllowTrading` (false) and `InpDisableRiskManagement` (false) — and no other `input` variable exists anywhere in the code.
 3. On a **netting** account HuBot refuses to start with the hedging message. On a hedging account it starts.
 4. Attached to EURUSD M5: log shows `FOREX_MAJOR`, the library set chosen for each timeframe, account type, digits, tick value, volume limits.
 5. Attached to XAUUSD M15 and a US index: `METAL` and `INDEX` are detected, with different library sets and different calibrated values in the log.
@@ -512,7 +597,7 @@ On start it restores state and **re-adopts open positions by magic number**, rec
 10. A second HuBot instance on the same symbol refuses to start.
 11. Strategy Tester (every tick based on real ticks) runs without errors over a multi-month period, with no look-ahead in calibration.
 12. Removing and re-attaching the EA restores state without error.
-13. In `HB_MODE_SIGNAL_ONLY` no order is ever sent.
+13. With `InpAllowTrading = false` no order is ever sent (paper broker). With `InpAllowTrading = true` orders are sent on both a demo and a real account with no other switch (D83).
 14. **No line, box, arrow, label or `Comment()` text** appears on the chart (the dashboard does not exist until Part 9).
 15. The Experts log and the decision CSV are written in every run and cannot be disabled.
 
@@ -522,7 +607,7 @@ On start it restores state and **re-adopts open positions by magic number**, rec
 
 **Status:** defined in v0.5 | **Builds:** `CHB_StructureEngine` and its sub-modules | **Depends on:** Part 1 (`DataManager`, `ParamLibrary`, `Calibrator`, `Logger`, `StateStore`)
 
-**Builder rule for this Part:** build only the map. Do **not** build candle reading (Part 3), the reversal state machine (Part 4), indicator scoring (Part 5) or the forecast (Part 6). Part 2 describes the market; it never creates a trade signal and never sends an order. Zero inputs and no chart drawings still apply.
+**Builder rule for this Part:** build only the map. Do **not** build candle reading (Part 3), the reversal state machine (Part 4), indicator scoring (Part 5) or the forecast (Part 6). Part 2 describes the market; it never creates a trade signal and never sends an order. Only the two inputs of section L exist (no other input), and no chart drawings.
 
 ---
 
@@ -750,7 +835,7 @@ Placing a level correctly is the hardest part of reading a chart, and no scoring
 - For each class (WEAK, NORMAL, STRONG, MAJOR) it keeps `N`, `holdRate = HELD / N`, `strongRate` and `breakRate`. The table is built during warm-up replay, updated live, saved with the state, and logged at each daily calibration and at the end of a Strategy Tester run (so the developer can check that a higher class really gives a higher hold rate).
 - **Effective class (safety-only adjustment):** for a class with `N >= ScorecardMinN`, if `holdRate < ScorecardMinHold`, every zone of that class is treated as **one class lower** (MAJOR becomes STRONG, STRONG becomes NORMAL, NORMAL becomes a *downgraded NORMAL*, which Part 4 handles as SOFT quality). The change is logged as a WARNING. Classes are **never upgraded automatically**.
 - `GetEffectiveClass(zone, downgraded)` returns the class used by all later Parts; `IsAtQualifiedZone()` uses it.
-- **What it shows and what it does not:** it measures whether price *reacted* at zones of each class, not whether a trade made money. Profitability is measured in Part 8.
+- **What it shows and what it does not:** it measures whether price *reacted* at zones of each class, not whether a trade made money. Profitability is measured in Part 10.
 
 ---
 
@@ -1037,7 +1122,7 @@ These files, plus the Experts log, let you compare HuBot's map with your own rea
 9. Controller integration (decision-cycle step 2), logs and the two CSV files
 
 **Acceptance tests (all must pass):**
-1. Compiles with 0 errors and 0 warnings; still zero inputs; no chart objects.
+1. Compiles with 0 errors and 0 warnings; only the two inputs of section L; no chart objects.
 2. **No repainting:** a swing is never confirmed earlier than `R` bars after its bar; running the engine bar by bar and running warm-up on the same period give identical swing, phase and zone lists.
 3. **No look-ahead:** map snapshots at time `t` are identical whether the run stops at `t` or continues far beyond it.
 4. Accepted swings alternate high/low; superseded swings are flagged and retained.
@@ -1074,7 +1159,7 @@ These files, plus the Experts log, let you compare HuBot's map with your own rea
 
 **Status:** defined in v0.6 | **Builds:** `CHB_CandleReader` and its sub-modules | **Depends on:** Part 1 (`DataManager`, `ParamLibrary`, `Calibrator`, `Logger`) and Part 2 (`StructureEngine`)
 
-**Builder rule for this Part:** build only candle reading. Do **not** build the reversal state machine (Part 4), indicator scoring (Part 5), the forecast (Part 6) or any order logic. Part 3 describes what candles are saying; it never creates a trade signal. Zero inputs and no chart drawings still apply.
+**Builder rule for this Part:** build only candle reading. Do **not** build the reversal state machine (Part 4), indicator scoring (Part 5), the forecast (Part 6) or any order logic. Part 3 describes what candles are saying; it never creates a trade signal. Only the two inputs of section L exist (no other input), and no chart drawings.
 
 **Core idea (from the product vision):** a candle means nothing alone. It matters **at a location** and **in a sequence**. So Part 3 works in two layers:
 1. **Reading layer (context-free):** measures candles and detects candle "stories" using only candle data (plus the swing/zone prices from Part 2 as reference levels).
@@ -1394,7 +1479,7 @@ Work is incremental: one new candle per timeframe per bar. Story detectors look 
 8. `CandleReader.mqh` (facade) and Controller integration (decision-cycle step 3), logs and CSV
 
 **Acceptance tests (all must pass):**
-1. Compiles with 0 errors and 0 warnings; still zero inputs; no chart objects.
+1. Compiles with 0 errors and 0 warnings; only the two inputs of section L; no chart objects.
 2. **Metric correctness** on hand-built candles: `bodyRatio + upperWickRatio + lowerWickRatio = 1`; `closePos` correct; doji flagged; zero-range candle causes no error.
 3. Ranks are monotonic. A candle at the symbol's 97th-percentile range gets `rangeRank` about 0.97. EURUSD, XAUUSD and an index produce different absolute thresholds in the log.
 4. **Closed-bar only:** no metric uses shift 0. **No look-ahead:** results at time `t` are identical in live bar-by-bar operation, in warm-up, and when the run continues past `t`.
@@ -1424,7 +1509,7 @@ Work is incremental: one new candle per timeframe per bar. Story detectors look 
 
 **Status:** defined in v0.7, revised in v0.8 (location robustness and graduated safety) | **Builds:** `CHB_ReversalSM` and its sub-modules | **Depends on:** Part 1 (all base modules), Part 2 (`StructureEngine`), Part 3 (`CandleReader`); calls the Part 5 aggregator through a fixed interface (stub until Part 5 exists)
 
-**Builder rule for this Part:** build only the reversal engine. Do **not** build indicator internals (Part 5), the forecast (entry, SL, TP, lot, duration: Part 6) or order execution and trade management (Part 7). Part 4 decides **whether a real reversal exists, in which direction, and how confident HuBot is**. It never sends an order. Zero inputs and no chart drawings still apply.
+**Builder rule for this Part:** build only the reversal engine. Do **not** build indicator internals (Part 5), the forecast (entry, SL, TP, lot, duration: Part 6) or order execution and trade management (Part 7). Part 4 decides **whether a real reversal exists, in which direction, and how confident HuBot is**. It never sends an order. Only the two inputs of section L exist (no other input), and no chart drawings.
 
 **What this Part does in one sentence:** it follows each possible reversal through the stages a human trader goes through (watch, suspect, wait for proof, act, admit being wrong) and scores how "real" it is.
 
@@ -1434,7 +1519,7 @@ Work is incremental: one new candle per timeframe per bar. Story detectors look 
 
 | # | Topic | Decision |
 |---|---|---|
-| D41 | Provenance rule (applies to **every** Part) | Every numeric parameter carries a provenance tag: **S** (industry-standard convention), **T** (derived statistically from the symbol's own data) or **J** (expert-judgment baseline). J values are not claimed to be research-proven and must be validated in Part 8 before live use (section 4.1) |
+| D41 | Provenance rule (applies to **every** Part) | Every numeric parameter carries a provenance tag: **S** (industry-standard convention), **T** (derived statistically from the symbol's own data) or **J** (expert-judgment baseline). J values are not claimed to be research-proven and must be validated in Part 10 before live use (section 4.1) |
 | D42 | State machine | One **setup** per (direction, anchor). States: `WATCHING`, `CANDIDATE`, `CONFIRMED`, `ACTIVE`, `INVALIDATED`, `EXPIRED`, `CLOSED`. States cannot be skipped, but several transitions may occur on the same closed bar |
 | D43 | Anchors | A setup is anchored to a **qualified zone** (Part 2) or to a **significant swing level**. No anchor, no setup (a candle pattern in mid-range is ignored) |
 | D44 | Real vs false | Seven **reality checks** from the price action produce a **PA score (0-100)**. Four **gates** must also pass. Temporary **waits** and graduated **caution** (never an absolute lock) set how high the bar is (section 4.7) |
@@ -1462,7 +1547,7 @@ Work is incremental: one new candle per timeframe per bar. Story detectors look 
 
 **Honest note on evidence:** published studies on candlestick patterns are mixed. Patterns carry more information when combined with location, prior move and confirmation, which is exactly why HuBot never trades a pattern alone (Parts 2 to 4).
 
-**Validation rule for J values (executed in Part 8):**
+**Validation rule for J values (executed in Part 10):**
 1. Walk-forward and out-of-sample testing on several symbols and market regimes.
 2. **Robustness (plateau) test:** results must stay acceptable when a J value is changed by +/-20-30%. A parameter that only works at one exact value is rejected.
 3. Full-set ablation of the indicator layer (already planned) and a component ablation of the seven reality checks.
@@ -1625,6 +1710,8 @@ Until Part 5 is built, the builder uses a **stub** that returns `score = 50`, no
 | **3. CAUTION** | Trade quality and context | The setup continues, but needs a higher confidence, extra proof and/or a smaller size | Disappears when the condition does |
 
 ### 4.7.1 Hard locks (built in Part 7; listed here so every Part respects them)
+**Bypass (D82):** when `InpDisableRiskManagement = true` none of the money locks below blocks a new order; the halt flag is neither written nor obeyed and the emergency close-all does not fire. `SYSTEM` (including the kill switch) is never bypassed, and open trades keep being managed. Every bypassed block logs a WARNING when it would have fired (details in section L and 7.3.1).
+
 | Lock | Rule | Ends |
 |---|---|---|
 | Daily loss | Loss of 3% of day-start equity | Next server day |
@@ -1657,12 +1744,12 @@ Each factor adds to the setup's `thresholdAdd`, `extraProofs` and `riskMult` (J 
 | Map clutter `>= 3` (4.3.6) | +5 | 0 | 1.00 |
 | First failure at this anchor within `FailureCooldownBars` (4.9) | +10 | 0 | 1.00 |
 | Indicator caution (Part 5) | as returned | 0 | as returned |
-| Account caution (losing streak, drawdown stage, daily loss: Part 7 and Part 1 section L) | as returned | 0 | as returned |
+| Account caution (losing streak, drawdown stage, daily loss: Part 7 and Part 1 section L; **bypassed entirely when `InpDisableRiskManagement = true`**, D82) | as returned | 0 | as returned |
 
 **Combining:** `thresholdAdd = clamp(sum, -3, MaxThresholdAdd)` with `MaxThresholdAdd = 20`; `extraProofs = min(sum, 2)`; `riskMult = max(product, 0.25)`. The effective confirm threshold is `ConfirmThreshold + thresholdAdd`. A single caution factor never makes a setup unreachable (the highest single factor gives 80). Several heavy factors together (for example counter-trend into a strong trend, at a soft location, on a cluttered map) can make a setup practically unreachable. That is intended: it means almost everything about the trade is poor.
 
 ### 4.7.4 Account caution interface
-`CHB_RiskManager::GetAccountCaution(SHB_Caution &out)` returns the account-level `thresholdAdd` and `riskMult` from the ladders in Part 1 section L. Until Part 7 exists, a **stub** returns 0 and 1.0.
+`CHB_RiskManager::GetAccountCaution(SHB_Caution &out)` returns the account-level `thresholdAdd` and `riskMult` from the ladders in Part 1 section L. Until Part 7 exists, a **stub** returns 0 and 1.0. It also returns 0 and 1.0 whenever `InpDisableRiskManagement = true` (D82): the ladder is bypassed.
 
 ### 4.7.5 Shadow audit: do the blocks protect money or just cost opportunities? (D53)
 Whenever a setup satisfies gates G1 to G3 and has `confidence >= ConfirmThreshold` (the base value) but is held back **only** by a wait or by caution (higher effective threshold or extra proof), HuBot records a **shadow trade**: reference entry = the close of that bar, risk reference `R = |entry - candidateExtreme|` (at least 3 x median spread), and the reasons that held it back. It tracks the next `ShadowWindowBars` closed M5 bars **without look-ahead** and labels it `WIN` if price reaches +1.5R before -1.0R, `LOSS` if -1.0R comes first, otherwise `TIMEOUT`. Shadow trades **never place orders**.
@@ -1936,7 +2023,7 @@ Later, an M5 main-layer CHoCH (C4 = 0.8) and a confirmed story (C5 = 0.60): `PA 
 10. Controller integration (decision-cycle steps 4 and 5), logs, CSV rows, funnel report
 
 **Acceptance tests (all must pass):**
-1. Compiles with 0 errors and 0 warnings; still zero inputs; no chart objects.
+1. Compiles with 0 errors and 0 warnings; only the two inputs of section L; no chart objects.
 2. **Legal transitions only:** table-driven tests of every allowed and forbidden transition. A setup cannot jump from WATCHING to CONFIRMED without passing CANDIDATE, although both may occur on the same bar and both are logged.
 3. **Anchor rule:** a perfect candle pattern with no qualified anchor creates no setup (Example C).
 4. **Worked examples A and B** reproduce the scores in section 4.16 within rounding.
@@ -1967,7 +2054,7 @@ Later, an M5 main-layer CHoCH (C4 = 0.8) and a confirmed story (C5 = 0.60): `PA 
 ## 4.18 Open items for Part 4
 
 - OPEN-11: **News filter.** The MT5 economic calendar works live but not in the Strategy Tester, and it may not map every symbol. Backtests will therefore be slightly optimistic compared with live. Decide in Part 7 whether to keep the filter, and how to approximate it in testing (for example through the spike wait).
-- OPEN-12: All Part 4 thresholds and weights (C1-C7 weights, 45/65, windows) are J-tagged baselines; they are validated in Part 8 and refined with the user's screenshots and signal-only observation.
+- OPEN-12: All Part 4 thresholds and weights (C1-C7 weights, 45/65, windows) are J-tagged baselines; they are validated in Part 10 and refined with the user's screenshots and signal-only observation.
 - OPEN-13: Whether counter-trend reversals into a strong M30 trend (`AGAINST_STRONG`) stay allowed under heavy caution (current design) or are fully blocked in the first live period. Decide from the shadow audit.
 - OPEN-14: Hard-lock numbers (3% daily, 10% drawdown, 1.5% open risk, 50% margin) and the account caution ladder (Part 1 section L) are J baselines; finalize in Part 7.
 - OPEN-15: Location Scorecard values (`ScorecardMinN` 30, `ScorecardMinHold` 0.45) and the break-risk weights are J baselines.
@@ -1979,7 +2066,7 @@ Later, an M5 main-layer CHoCH (C4 = 0.8) and a confirmed story (C5 = 0.60): `PA 
 
 **Status:** defined in v0.9 | **Builds:** `CHB_ConfAggregator` and the seven `CHB_Conf_*` classes | **Depends on:** Part 1 (`DataManager`, `ParamLibrary`, `Calibrator`), Part 2 (`StructureEngine`), Part 3 (`CandleReader`), Part 4 (`SHB_Setup`, `SHB_IndicatorResult`, caution and wait rules)
 
-**Builder rule for this Part:** build only the indicator layer. It replaces the **stub** that Part 4 used. Do **not** build the forecast (Part 6) or execution (Part 7). Indicators here **never create a signal**: they only score an existing setup, ask for a short wait, or ask for more caution. Zero inputs and no chart drawings still apply.
+**Builder rule for this Part:** build only the indicator layer. It replaces the **stub** that Part 4 used. Do **not** build the forecast (Part 6) or execution (Part 7). Indicators here **never create a signal**: they only score an existing setup, ask for a short wait, or ask for more caution. Only the two inputs of section L exist (no other input), and no chart drawings.
 
 **Role in one sentence:** price action decides whether a reversal is real; the seven indicators are the calculator and the second opinion that raise or lower confidence by up to 30%, and in rare abnormal conditions ask HuBot to wait.
 
@@ -2221,7 +2308,7 @@ The shadow audit of Part 4 (section 4.7.5) is **extended**: besides held-back se
 
 **Report** (Experts log at each daily calibration and at the end of a tester run, plus `indicators_audit_<symbol>.csv`): for each indicator, with its sample count: win rate when `s >= +0.3`, when `s <= -0.3` and when neutral, and the average best excursion in R.
 
-**Developer decision guide (J):** with at least 30 samples in each of the supporting and opposing groups, an indicator is **useful** if the win rate when supporting exceeds the win rate when opposing by at least 10 percentage points. If not, its weight is reduced in code (down to 0). Small samples are noisy, so the final decision is made in Part 8 with walk-forward testing.
+**Developer decision guide (J):** with at least 30 samples in each of the supporting and opposing groups, an indicator is **useful** if the win rate when supporting exceeds the win rate when opposing by at least 10 percentage points. If not, its weight is reduced in code (down to 0). Small samples are noisy, so the final decision is made in Part 10 with walk-forward testing.
 
 **Ablation switch (developer only):** compile-time constant `HB_ABLATE_MASK` (default 0). Bit `i` set disables indicator `i` (its weight becomes 0) so that complete test runs can be compared with and without it. Release builds must keep it 0.
 
@@ -2284,7 +2371,7 @@ The shadow audit of Part 4 (section 4.7.5) is **extended**: besides held-back se
 9. Controller integration: `Update(tf)` before Part 4 evaluation; replace the stub; logs and CSV columns
 
 **Acceptance tests (all must pass):**
-1. Compiles with 0 errors and 0 warnings; still zero inputs; no chart objects.
+1. Compiles with 0 errors and 0 warnings; only the two inputs of section L; no chart objects.
 2. **No repainting:** every indicator value for a closed bar is identical when recomputed later, after warm-up, and in live bar-by-bar operation; shift 0 is never used.
 3. **Correctness:** ATR, EMA and RSI from `DataManager` match reference calculations; own Efficiency Ratio, z-score, Bollinger, Keltner and relative volume match hand-calculated values on constructed data.
 4. **Each indicator:** table-driven cases for a positive score, a negative score and NA, including every branch that depends on the reversal class (EMA pullback, Regime classes, RSI hidden divergence).
@@ -2304,7 +2391,7 @@ The shadow audit of Part 4 (section 4.7.5) is **extended**: besides held-back se
 
 ## 5.16 Open items for Part 5
 
-- OPEN-17: All indicator formulas, bounds and weights are J-tagged baselines. They are judged by the indicator audit and the ablation runs in Part 8 and refined with the user's screenshots.
+- OPEN-17: All indicator formulas, bounds and weights are J-tagged baselines. They are judged by the indicator audit and the ablation runs in Part 10 and refined with the user's screenshots.
 - OPEN-18: Tick volume quality differs by broker and symbol. If `RelVolume` proves unreliable on many symbols, its weight goes to 0 for those classes in code.
 - OPEN-19: Whether M30 should also feed `RSIDiv` and `Squeeze` (currently only M15 and M5). Decide after signal-only testing.
 
@@ -2314,7 +2401,7 @@ The shadow audit of Part 4 (section 4.7.5) is **extended**: besides held-back se
 
 **Status:** defined in v0.10, revised in v0.11 (one take profit only) | **Builds:** `CHB_ForecastEngine`, `CHB_AnalogStats` and their sub-modules | **Depends on:** Part 1 (all base modules), Part 2 (`StructureEngine`), Part 3 (`CandleReader`), Part 4 (`SHB_Setup`), Part 5 (indicator scores already inside the setup's confidence)
 
-**Builder rule for this Part:** build only the forecast. Do **not** build order sending, order modification, trade management or the hard locks (Part 7). Part 6 turns a CONFIRMED setup into **one trade plan** and says "tradable" or "not tradable, because...". It never sends an order. Zero inputs and no chart drawings still apply.
+**Builder rule for this Part:** build only the forecast. Do **not** build order sending, order modification, trade management or the hard locks (Part 7). Part 6 turns a CONFIRMED setup into **one trade plan** and says "tradable" or "not tradable, because...". It never sends an order. Only the two inputs of section L exist (no other input), and no chart drawings.
 
 **What this Part does in one sentence:** it does what an expert trader does after a reversal is confirmed: put the stop where the idea is proven wrong, aim at the next place price can realistically stall (checked against how far similar reversals really travelled on this symbol), judge whether the odds justify the risk, size the trade by risk, and say how long the move should take.
 
@@ -2645,7 +2732,7 @@ Sub-modules (own files under `Forecast/`): `CHB_StopPlanner`, `CHB_TargetPlanner
 
 `CHB_PlanAudit` records the **first plan with valid geometry** built for each setup (accepted or rejected): entry, `sl`, `tp`, predicted `p`, `ev` and the reason code. It then tracks the closed M5 bars of the next `AnalogWindowBars` **without look-ahead** and labels the plan `TP_FIRST`, `SL_FIRST` or `TIMEOUT` (same-bar tie counts as `SL_FIRST`). Plan records never create orders.
 
-**Report** (Experts log at each daily calibration and at the end of a tester run, plus `forecast_audit_<symbol>.csv`): predicted-odds buckets (below 0.30, 0.30-0.40, 0.40-0.50, 0.50-0.60, above 0.60) against the observed `TP_FIRST` share, with counts; reject-reason counts; average `RR`, `p`, `EV` and duration. If predicted odds are systematically higher than observed, the developer reduces `PriorEdge` or raises `EVMin` in code (a Part 8 decision).
+**Report** (Experts log at each daily calibration and at the end of a tester run, plus `forecast_audit_<symbol>.csv`): predicted-odds buckets (below 0.30, 0.30-0.40, 0.40-0.50, 0.50-0.60, above 0.60) against the observed `TP_FIRST` share, with counts; reject-reason counts; average `RR`, `p`, `EV` and duration. If predicted odds are systematically higher than observed, the developer reduces `PriorEdge` or raises `EVMin` in code (a Part 10 decision).
 
 ---
 
@@ -2676,7 +2763,7 @@ EURUSD-like numbers. **Setup:** BUY, tier A, caution multiplier 1.0, not cold st
 7. `ForecastEngine.mqh` (facade, gates, reasons) and Controller integration (decision-cycle step 6): ask for the best CONFIRMED setup every closed M5 bar; log the forecast or the reject reason
 
 **Acceptance tests (all must pass):**
-1. Compiles with 0 errors and 0 warnings; still zero inputs; no chart objects; Part 6 never sends or modifies an order.
+1. Compiles with 0 errors and 0 warnings; only the two inputs of section L; no chart objects; Part 6 never sends or modifies an order.
 2. **Stop:** buffer composition (zone penetration or fallback, plus spread); rounded outward; never moved inward; pushed outward to the stops level and re-checked; `STOP_TOO_WIDE` and `STOP_TOO_TIGHT` fire at the limits; buys and sells mirror exactly.
 3. **Obstacles:** correct kinds, HARD/SOFT classification and approach gaps on constructed charts; sorted by distance; Fibonacci levels from the correct prior leg; `MIDRANGE` only for RANGE phases.
 4. **TP rule:** the first obstacle offering at least `RRMin` becomes TP; a hard obstacle closer than that rejects with `HARD_OBSTACLE`; a soft one is skipped; open air gives `CAP_ONLY` or `NO_TARGET`.
@@ -2702,7 +2789,7 @@ EURUSD-like numbers. **Setup:** BUY, tier A, caution multiplier 1.0, not cold st
 
 - OPEN-20: `approachGap` is a simple rule (1.5 x spread or a quarter zone thickness). A measured version (how far short of a zone price typically turns) can be added to the zone memory after testing.
 - OPEN-21: Commission and swap are not in the expected value. If the broker charges commission, include it in the cost (the spread-aware odds already include the spread).
-- OPEN-22: `RRMin` 1.2, `EVMin` 0.10 R, the 65% reach share and `PriorEdge` 0.05 are J baselines; the forecast calibration report and Part 8 testing decide whether to tighten them.
+- OPEN-22: `RRMin` 1.2, `EVMin` 0.10 R, the 65% reach share and `PriorEdge` 0.05 are J baselines; the forecast calibration report and Part 10 testing decide whether to tighten them.
 - OPEN-23: Whether analog samples should be weighted by recency (for example a half-life of 500 samples). Currently all stored samples count equally.
 - OPEN-24: Whether setups held back by caution (shadow trades) should also feed the analog statistics. Currently only CONFIRMED setups do, so the statistics describe the setups HuBot would actually take.
 
@@ -2712,7 +2799,7 @@ EURUSD-like numbers. **Setup:** BUY, tier A, caution multiplier 1.0, not cold st
 
 **Status:** defined in v0.12 | **Builds:** `CHB_OrderExecutor`, `CHB_VirtualBroker`, `CHB_RiskManager`, `CHB_TradeManager`, `CHB_TradeLedger`, `CHB_MarketClock` | **Depends on:** Parts 1 to 6 (this Part replaces the Part 4 stub for `GetAccountCaution` and consumes the Part 6 `SHB_Forecast`)
 
-**Builder rule for this Part:** build execution, risk control and trade management only. Do **not** change the strategy rules of Parts 2 to 6. This is the only Part that may send, modify, close or cancel orders, and **only `CHB_OrderExecutor` may talk to `CTrade`**. Zero inputs and no chart drawings still apply.
+**Builder rule for this Part:** build execution, risk control and trade management only. Do **not** change the strategy rules of Parts 2 to 6. This is the only Part that may send, modify, close or cancel orders, and **only `CHB_OrderExecutor` may talk to `CTrade`**. Only the two inputs of section L exist (no other input), and no chart drawings.
 
 **What this Part does in one sentence:** it turns an accepted plan into a protected trade (stop and take profit on the server), keeps the account safe with a few absolute locks and a graduated caution ladder, and manages the open trade the way a patient human trader would, admitting early when the idea is wrong.
 
@@ -2722,16 +2809,16 @@ EURUSD-like numbers. **Setup:** BUY, tier A, caution multiplier 1.0, not cold st
 
 | # | Topic | Decision |
 |---|---|---|
-| D71 | Two brokers, one interface | `CHB_IBroker` is implemented by the **real** `CHB_OrderExecutor` and by a **paper** `CHB_VirtualBroker`. `HB_MODE_SIGNAL_ONLY` runs the full chain on the paper broker (no real order is ever sent), so signal-only mode produces complete trades, results and statistics |
+| D71 | Two brokers, one interface | `CHB_IBroker` is implemented by the **real** `CHB_OrderExecutor` and by a **paper** `CHB_VirtualBroker`. `InpAllowTrading = false` runs the full chain on the paper broker (no real order is ever sent), so signal-only mode produces complete trades, results and statistics; `InpAllowTrading = true` sends real orders (D81) |
 | D72 | One path to orders | Only `CHB_OrderExecutor` sends orders. Stop loss and take profit are **always sent to the server** with the order. Every send is idempotent (no duplicate trades) and every failure is classified |
 | D73 | One trade at a time | One active trade (position or pending order) per symbol. A setup in the opposite direction while a trade is active is ignored (default) |
-| D74 | Locks | The hard locks of Part 4 section 4.7.1 are implemented exactly, plus an **emergency stop** at 15% drawdown that closes all HuBot positions. The drawdown halt is a shared flag file that every HuBot instance obeys |
-| D75 | Caution ladder | The account caution of Part 1 section L is computed from account-wide HuBot trade history and returned to Part 4 through `GetAccountCaution` |
-| D76 | Management | Invalidation exit, time stop, maximum hold, break-even, structure trailing and pre-closure exit. **The stop only ever moves in the trade's favor; the take profit is never moved** |
+| D74 | Locks | The hard locks of Part 4 section 4.7.1 are implemented exactly, plus an **emergency stop** at 15% drawdown that closes all HuBot positions. The drawdown halt is a shared flag file that every HuBot instance obeys. All money locks are bypassed when `InpDisableRiskManagement = true` (D82); `SYSTEM` is never bypassed |
+| D75 | Caution ladder | The account caution of Part 1 section L is computed from account-wide HuBot trade history and returned to Part 4 through `GetAccountCaution`. When `InpDisableRiskManagement = true` it always returns 0 / 1.0 — the ladder (including the 3-loss probation) is bypassed (D82) |
+| D76 | Management | Invalidation exit, time stop, maximum hold, break-even, structure trailing and pre-closure exit. **The stop only ever moves in the trade's favor; the take profit is never moved**. Extended by Part 8 (three trail profiles and the profit floors) |
 | D77 | Closures | Gaps are avoided using the symbol's own session data: no new entry shortly before a long market closure, and flat shortly before it |
 | D78 | Restart safety | Open positions and pending orders are re-adopted after any restart with their plans; locks, counters and the ledger are restored |
 | D79 | Records | Every order, fill, modification and close is recorded, with execution quality (slippage, spread, latency) and an exit-reason report |
-| D80 | Real accounts | Trading on a real account needs the compile-time allowance (Part 1 section L). Without it HuBot runs on the paper broker and says so |
+| D80 | Real accounts | **No restriction (D83):** the same build trades on demo and on real accounts from the beginning. The only switch is `InpAllowTrading` (false = paper broker, true = real orders). No compile-time allowance exists anymore |
 
 ---
 
@@ -2766,6 +2853,7 @@ struct SHB_TradeState
    datetime lastModBar;              // bar time of the last stop modification
    bool     adopted;                 // re-adopted after a restart without a saved plan
    bool     paper;                   // true if held by the paper broker
+   ENUM_HB_TRAIL_PROFILE trailProfile; // Part 8: chosen at fill, locked for the trade
 };
 
 class CHB_IBroker
@@ -2781,9 +2869,9 @@ public:
 ```
 
 ### 7.1.2 Which broker is used
-- `HB_BUILD_MODE = HB_MODE_TRADE` **and** (demo/contest account **or** `HB_ALLOW_REAL_ACCOUNT = true`): `CHB_OrderExecutor`.
-- Otherwise (signal-only mode, or trade mode on a real account without the allowance): `CHB_VirtualBroker`, and the log states clearly "PAPER TRADING (no orders are sent)".
-- The Strategy Tester in trade mode uses `CHB_OrderExecutor` (the tester simulates the broker).
+- `InpAllowTrading = true`: `CHB_OrderExecutor` — on a **demo or a real account alike, from the start, with no other allowance or later switch** (D83).
+- `InpAllowTrading = false` (default): `CHB_VirtualBroker`, and the log states clearly "PAPER TRADING (no orders are sent)".
+- The Strategy Tester uses `CHB_OrderExecutor` when `InpAllowTrading = true` (the tester simulates the broker), otherwise the paper broker.
 
 ### 7.1.3 Paper broker rules (`CHB_VirtualBroker`)
 Paper trading follows the same rules, in a conservative way, so signal-only results mean something:
@@ -2799,9 +2887,12 @@ Paper trading follows the same rules, in a conservative way, so signal-only resu
 ## 7.2 Order execution (`CHB_OrderExecutor`) (D72)
 
 ### 7.2.1 Flow
-`Controller` (every closed M5 bar): manage existing trades first; then, if no trade is active on the symbol and no hard lock applies, take `GetBestConfirmed()`, ask Part 6 for a forecast, and if tradable call `Submit`. On success call `ReversalSM.MarkActive(setupId, ticket)`.
+`Controller` (every closed M5 bar): manage existing trades first; then, if no trade is active on the symbol and no hard lock applies (no money lock at all when `InpDisableRiskManagement = true`, D82), take `GetBestConfirmed()`, ask Part 6 for a forecast, and if tradable call `Submit`. On success call `ReversalSM.MarkActive(setupId, ticket)`.
 
 ### 7.2.2 Pre-flight checks (all must pass, in this order)
+
+**Bypass (D82):** when `InpDisableRiskManagement = true`, check 3, the 50%-of-free-margin policy of check 6 and check 9 (`CLOSURE_WINDOW`) are skipped. The physical parts of checks 2, 6 and 8 (hedging account, trading allowed, market open, quotes, volume limits, actual free margin, stops and freeze levels) always apply — the broker can still reject an order.
+
 | # | Check | Failure result |
 |---|---|---|
 | 1 | Mode and broker choice (section 7.1.2) | paper broker used |
@@ -2847,6 +2938,9 @@ While a HuBot trade (position or pending order) exists on the symbol, no new ord
 ## 7.3 Risk manager (`CHB_RiskManager`) (D74, D75)
 
 ### 7.3.1 Hard locks (no new orders; open trades keep being managed)
+
+**Bypass (D82):** when `InpDisableRiskManagement = true` none of the money locks below (`DAILY`, `DRAWDOWN`, `EMERGENCY`, `OPEN_RISK`, `MARGIN`, `CLOSURE_WINDOW`) blocks a new order: the halt flag file is neither written nor obeyed, the emergency close-all does not fire, and `CheckNewOrder` runs only the `SYSTEM` checks. Every bypassed block logs a **WARNING** at the moment it would have fired. `SYSTEM` (including the kill switch) is never bypassed, and open trades keep being managed normally.
+
 | Lock | Rule | Ends |
 |---|---|---|
 | `DAILY` | Equity down 3% from the day-start equity (floating result included) | Next server day |
@@ -2866,7 +2960,7 @@ The minimum-lot rule (a trade is skipped if the minimum lot risks more than 2x t
 **Open risk** = for every HuBot position, `lots x loss per lot at the current stop` (zero once the stop is at or beyond break-even) plus pending orders at their stop; across all instances (magic numbers from `HB_MAGIC_BASE` to `HB_MAGIC_BASE + 9999`).
 
 ### 7.3.2 Account caution ladder (graduated, never a lock) (D75)
-`GetAccountCaution(SHB_Caution &out)` returns the combined effect of every active step (J baselines, also listed in Part 1 section L):
+`GetAccountCaution(SHB_Caution &out)` returns the combined effect of every active step (J baselines, also listed in Part 1 section L). When `InpDisableRiskManagement = true` it always returns `thresholdAdd = 0` and `riskMult = 1.0`: the whole ladder — including the 2-loss step and the 3-loss probation — is bypassed (D82):
 
 | Step | Condition | riskMult | thresholdAdd |
 |---|---|---|---|
@@ -2901,7 +2995,7 @@ Cancel when any of these is true: it has expired (`expiryBars`); its setup is no
 3. **Maximum hold:** when `barsSinceFill >= MaxHoldBars` (= `AnalogWindowBars`, 144), close at market (`MAX_HOLD`); beyond that the analog evidence no longer describes the trade.
 4. **Pre-closure exit:** `FlatBeforeClosureMinutes` before a long closure, close at market (`CLOSURE`).
 5. **Break-even:** once, when **either** (a) a confirmed Part 2 M5 minor-layer swing in the trade's favor has formed after the fill with price at least `BEMinLegs x L15` beyond the entry (a "structure step"), **or** (b) a closed bar closes beyond `progressLevel`. Move the stop to `entry + BEOffset` (sell: minus) with `BEOffset = spread + 0.10 x ZoneThicknessRef(M5)`, if the stops level allows (otherwise try next bar).
-6. **Structure trailing** (only after break-even): candidates are confirmed M5 minor swing lows (for a buy) formed after the fill and confirmed M15 main swing lows above the current stop. New stop = best candidate minus `TrailBuffer`, `TrailBuffer = penFallback(M5) + spread`. Apply only if the new stop is at least `TrailMinStepLegs x L15` (0.10) better than the current one, respects the stops and freeze levels, and the last modification was on an earlier bar. (A sell mirrors.)
+6. **Structure trailing** (only after break-even): candidates are confirmed M5 minor swing lows (for a buy) formed after the fill and confirmed M15 main swing lows above the current stop. New stop = best candidate minus `TrailBuffer`, `TrailBuffer = penFallback(M5) + spread`. Apply only if the new stop is at least `TrailMinStepLegs x L15` (0.10) better than the current one, respects the stops and freeze levels, and the last modification was on an earlier bar. (A sell mirrors.) **Part 8 turns this rule into one of several floors (floor F2) and adds the other floors and the trail profiles — see PART 8.**
 
 The **take profit is never moved. The stop is never widened.** The server-side stop and take profit remain the final protection.
 
@@ -2935,12 +3029,13 @@ struct SHB_TradeRecord
    ENUM_HB_TIER tier;  double confidence;
    ENUM_HB_REVERSAL_CLASS reversalClass;  ENUM_HB_LOC_QUALITY locationQuality;
    double   slippagePoints, spreadAtSend;  int latencyMs;   // execution quality
+   ENUM_HB_TRAIL_PROFILE trailProfile;      // Part 8: profile in force when the trade was managed
    bool     paper;
 };
 ```
 - **`trades_<symbol>.csv`** (appended): one row per event (`SENT`, `REJECTED` with return code, `FILLED`, `MODIFIED` with reason break-even or trail, `CLOSED` with exit reason, R, MFE, MAE) with all record fields.
 - **Execution-quality summary** (Experts log, daily): average slippage in points and in R, average spread at send, average latency, retries and rejections by code.
-- **Exit-reason report** (daily and at the end of a tester run): count, average R and share of trades per exit reason, and by tier, reversal class and location quality, so J values can be judged in Part 8.
+- **Exit-reason report** (daily and at the end of a tester run): count, average R and share of trades per exit reason, and by tier, reversal class and location quality, so J values can be judged in Part 10.
 
 ---
 
@@ -3028,7 +3123,7 @@ Add to `Config.mqh`: `#define HB_EMERGENCY_DRAWDOWN_PCT 15.0`. All other values 
 
 **B. Time stop.** The same trade but price drifts between 1.0858 and 1.0868 and no bar closes beyond 1.087815 by bar 22: **close at market** at bar 22 (`TIME_STOP`), small result near zero R.
 
-**C. Ladder and locks.** Equity 10,000 at day start. Equity falls to 9,850 (-1.5%): risk multiplier x0.50 for new trades. Equity 9,700 (-3.0%): `DAILY` lock, no new orders until the next server day. Three losing trades in a row (R below -0.25 each): probation, x0.50 and +8 on the confirm threshold until one win or 6 hours. A drawdown to 9,000 from a peak of 10,000: `DRAWDOWN` lock and the halt file; 8,500 from the peak: `EMERGENCY`, all HuBot positions closed.
+**C. Ladder and locks** (with `InpDisableRiskManagement = false`). Equity 10,000 at day start. Equity falls to 9,850 (-1.5%): risk multiplier x0.50 for new trades. Equity 9,700 (-3.0%): `DAILY` lock, no new orders until the next server day. Three losing trades in a row (R below -0.25 each): probation, x0.50 and +8 on the confirm threshold until one win or 6 hours. A drawdown to 9,000 from a peak of 10,000: `DRAWDOWN` lock and the halt file; 8,500 from the peak: `EMERGENCY`, all HuBot positions closed.
 
 **D. A deposit.** A 2,000 deposit during the day: peak and day-start equity are raised by 2,000, so no false peak is created and the drawdown measure is unchanged.
 
@@ -3049,9 +3144,9 @@ Add to `Config.mqh`: `#define HB_EMERGENCY_DRAWDOWN_PCT 15.0`. All other values 
 10. `StateStore.mqh` extension (trade states, counters, paper state); Controller integration; CSVs and reports
 
 **Acceptance tests (all must pass):**
-1. Compiles with 0 errors and 0 warnings; still zero inputs; no chart objects.
+1. Compiles with 0 errors and 0 warnings; only the two inputs of section L; no chart objects.
 2. `CTrade` and every order function appear **only** in `OrderExecutor`; no other module can send an order.
-3. **Signal-only mode** (and a real account without the allowance) sends no order; the paper broker produces fills, exits, records and results; the log states "PAPER TRADING".
+3. **Signal-only** (`InpAllowTrading = false`, the default) sends no order; the paper broker produces fills, exits, records and results; the log states "PAPER TRADING". With `InpAllowTrading = true` the same build sends orders on a demo account **and** on a real account with no other switch (D83).
 4. **Pre-flight:** every check of section 7.2.2 blocks correctly (table-driven), in the stated order and with the stated result.
 5. **Server-side protection:** every order carries SL and TP; a position found without them gets them immediately, or is closed if that fails.
 6. **Filling mode** selection follows the symbol's flags; pending orders use a supported mode.
@@ -3059,7 +3154,7 @@ Add to `Config.mqh`: `#define HB_EMERGENCY_DRAWDOWN_PCT 15.0`. All other values 
 8. **Deviation limit:** a fill beyond the limit is refused; slippage is recorded.
 9. **Pending orders:** expiry (server-side and self-managed), cancel on invalidation, cancel when the take profit is traded through before the fill, cancel before a long closure.
 10. **One trade at a time:** while a trade is active no second order is sent; an opposite setup is ignored and flagged.
-11. **Locks:** `DAILY`, `DRAWDOWN`, `EMERGENCY`, `OPEN_RISK`, `MARGIN`, `SYSTEM` and `CLOSURE_WINDOW` trigger at their thresholds, block **only new orders**, and end as specified; the halt flag file is shared by instances, survives restarts and is cleared only by deleting it.
+11. **Locks:** `DAILY`, `DRAWDOWN`, `EMERGENCY`, `OPEN_RISK`, `MARGIN`, `SYSTEM` and `CLOSURE_WINDOW` trigger at their thresholds, block **only new orders**, and end as specified; the halt flag file is shared by instances, survives restarts and is cleared only by deleting it. This behavior applies when `InpDisableRiskManagement = false`; when it is true none of the money locks blocks (D82, see test 24).
 12. **Emergency stop:** at 15% drawdown all HuBot positions are closed and pending orders cancelled, and the halt flag is written.
 13. **Balance operations:** a deposit or withdrawal does not create a false peak or a false drawdown (Example D).
 14. **Caution ladder:** the table of section 7.3.2 reproduces for every step and combination, including the floor and cap, neutral trades, the win reset and the 6-hour probation end; `GetAccountCaution` replaces the Part 4 stub and Part 4 Examples still reproduce.
@@ -3072,17 +3167,205 @@ Add to `Config.mqh`: `#define HB_EMERGENCY_DRAWDOWN_PCT 15.0`. All other values 
 21. **Paper broker rules:** spread-aware exits, stop-first in a same-bar tie, limit fills from the next bar, virtual equity feeding the locks and the ladder.
 22. **Strategy Tester** (real ticks, trade mode) runs multi-month without errors. A paper-mode run of the same period gives a similar number of trades, and differences are explained by slippage and execution order.
 23. **End-to-end:** a one-week signal-only run on a demo account shows the full chain (map, candles, setups, indicators, forecast, paper trade, management, records) in the logs with no errors.
+24. **Risk bypass (D82):** with `InpDisableRiskManagement = true`, a losing day, a 3-loss streak, a 10% drawdown and the moments before a long closure do **not** stop the next forecast order; `GetAccountCaution` returns 0 / 1.0; the halt flag is neither written nor obeyed and the emergency close-all does not fire; each bypassed block logs a WARNING; `SYSTEM` checks still block; open-trade management (SL/TP, invalidation, time stop, break-even, trailing) behaves identically with the input true or false. With the input false every block behaves exactly as specified.
+25. **Two inputs only (D17):** the Inputs tab shows exactly `InpAllowTrading` and `InpDisableRiskManagement`, both defaulting to false; toggling either changes only its documented effect and nothing else in the logs or behavior.
 
 ---
 
 ## 7.13 Open items for Part 7
 
-- OPEN-25: Whether structure trailing helps or hurts; decide by an ablation run in Part 8 (trailing off versus on).
-- OPEN-26: The time stop closes the trade. A softer alternative (tighten to break-even when in profit) can be tested in Part 8.
+- OPEN-25: Whether trailing helps at all and which profile pays (A/B/C versus no trail); decide by an ablation run in Part 10 (now carried by OPEN-31).
+- OPEN-26: The time stop closes the trade. A softer alternative (tighten to break-even when in profit) can be tested in Part 10.
 - OPEN-27: Session data quality per broker and symbol for the closure rule; the 12-hour definition of a long closure is a J baseline.
-- OPEN-28: All Part 7 numbers (locks, ladder, emergency stop, management values) are J baselines, validated in Part 8 (this finalizes the numbers of OPEN-14 as baselines).
+- OPEN-28: All Part 7 numbers (locks, ladder, emergency stop, management values) are J baselines, validated in Part 10 (this finalizes the numbers of OPEN-14 as baselines).
 - OPEN-29: Calendar mapping for non-forex symbols (indexes, energy, stocks) is approximate; the news wait is live only.
-- OPEN-30: Commission is not in `resultR` unless the broker reports it in the deal profit; check in Part 8 with the real account type.
+- OPEN-30: Commission is not in `resultR` unless the broker reports it in the deal profit; check in Part 10 with the real account type.
+
+---
+
+# PART 8: Trail Stop and Profit Capture (the three trail profiles)
+
+**Status:** defined in v0.15 | **Builds:** `CHB_TrailManager` (new) and its integration into `CHB_TradeManager` | **Depends on:** Parts 1 to 7 (Part 7 supplies `SHB_TradeState`, the broker and the apply rules; Part 2 supplies the M30 phase; Part 5's Calibrator supplies the Efficiency-Ratio rank)
+
+**Builder rule for this Part:** build only the trail and profit-capture logic. Do **not** change the strategy of Parts 2 to 6, do not touch the take profit (it is never moved, D64), and do not send, modify or close any order yourself — `CHB_TrailManager` only *computes* a stop price; `CHB_TradeManager` applies it with the existing rules (forward only, minimum step, once per bar, through the broker). Only the two inputs of section L exist. No chart drawings.
+
+**What this Part does in one sentence:** HuBot no longer trails with one fixed method — it picks one of three trail profiles that fit the market it is in (calm trend, choppy trend, sideways), keeps the trail asleep until the trade is at break-even, and then protects the profit with up to five simple floors that the stop may never fall below.
+
+---
+
+## 8.0 Part 8 decisions (locked)
+
+| # | Topic | Decision |
+|---|---|---|
+| D84 | Three profiles | Every trade gets one trail profile at fill time: **PATIENT** (calm trend), **GUARDED** (choppy trend / transition / undefined), **NOTRAIL** (sideways range). Chosen from data HuBot already has (M30 phase + M30 Efficiency-Ratio rank), logged, and **locked for the life of the trade** |
+| D85 | Sleep until break-even | Before break-even the trail does nothing — the original stop, the invalidation exit and the time stop protect the trade. Break-even gains a third trigger: profit reaches **1.0R** (one full original risk) |
+| D86 | Floors, not one trail | After break-even the stop is the **highest of the active floors** (section 8.3). It only ever moves up, by at least the minimum step, at most once per bar — the Part 7 guarantees (D76) stay unchanged |
+| D87 | Units | Every floor is expressed in **R** (multiples of the trade's original risk; 1R in price = `plan.stopDist`) or as a share of the distance to the take profit — so the same rules fit every symbol with no fixed pips |
+| D88 | Profile NOTRAIL | In a sideways range a trail only gets chopped out (research: a fixed target beats a trail in a range), so NOTRAIL lifts nothing except break-even and the near-target floor. The fixed take profit and the time stop do the rest |
+| D89 | One rule set, mirrored | Uptrend and downtrend use the same formulas with the sign flipped — no separate buy/sell rules |
+| D90 | Proof by testing | All profile numbers are J baselines, validated in Part 10 with profile on/off runs (extends OPEN-25) |
+| D91 | Dashboard | Layout locked (user-approved): one top-left panel in a fixed group order - header line, symbol line, SETTINGS, MARKET, FORECAST (exactly 2 rows), TRADE (exactly 3 rows), EVENTS / ACTION (exactly 2 rows), HISTORY. See K2.3 |
+| D92 | Dashboard | Appearance locked to the user's reference picture: solid panel `C'0,43,54'`, text `C'131,148,150'`, separators `C'46,81,90'`, font Segoe UI with headers size 11 and body size 10; only the BUY/SELL words in FORECAST and TRADE plus profit/loss values are colored (green `C'38,166,91'` / red `C'229,72,77'`); everything else stays neutral, the EVENTS / ACTION rows included. See K2.2 |
+| D93 | Dashboard | Hard rule: every line stays fully inside the panel - rows are measured with `TextGetSize` and the panel auto-sizes around them, so **no text is ever truncated and no two lines ever overlap**. See K2.1 |
+| D94 | Dashboard | The panel is read-only; it shows only HuBot's own trades (magic-number filtered, manual trades never displayed); refresh is at most once per second and only changed text is rewritten. See K2.5 |
+
+---
+
+## 8.1 Choosing the profile (the picker)
+
+Inputs — all already built elsewhere in HuBot:
+
+- **M30 phase** — `CHB_StructureEngine.GetPhase(M30, HB_LAYER_MAIN)` (Part 2).
+- **Chop measure** — the rank of the M30 Efficiency Ratio(10) inside this symbol's own ER distribution (the rank function added in Part 5, section 5.4; call it `RankER(M30, er)`. If Part 5 named it differently, use that name). Rank below `ChopThreshold` = choppy.
+
+| M30 phase | ER rank | Profile | Plain meaning |
+|---|---|---|---|
+| UPTREND or DOWNTREND | >= 0.40 (calm) | **PATIENT (A)** | Clean trend: give the winner room, follow the dips |
+| UPTREND or DOWNTREND | < 0.40 (choppy) | **GUARDED (B)** | Trending but rough: follow the dips *and* lock profit faster |
+| RANGE | any | **NOTRAIL (C)** | Sideways: do not trail at all |
+| TRANSITION or UNDEFINED | any | **GUARDED (B)** | Unclear map: the guarded middle choice |
+
+- Called **once at fill** (`PickProfile()`), written to `SHB_TradeState.trailProfile`, logged as one line (`TRAIL PROFILE BUY ticket 123: PATIENT (M30 UPTREND, ER rank 0.55)`), and **never changed during the trade** (OPEN-33 may revisit this later).
+- The symbol class does not change *which* profile is picked; it changes the numbers through the usual Parameter Library class modifiers (baseline: same numbers on every class).
+
+---
+
+## 8.2 When the trail is awake
+
+1. **Asleep (entry -> break-even):** no Part 8 floor exists. The original stop stays until one of the break-even triggers fires:
+   - (existing) a confirmed M5 minor structure step in favor, with price at least `BEMinLegs x L15` beyond entry;
+   - (existing) a closed bar beyond `progressLevel`;
+   - **(new, D85)** profit reaches **1.0R** (favorable move from the fill price >= `plan.stopDist`).
+2. **Awake (after break-even):** every closed M5 bar the floors of section 8.3 are computed and the **highest** one becomes the candidate stop; `CHB_TradeManager` applies it with the unchanged rules (forward only, min step `TrailMinStepLegs x L15`, once per bar, stops and freeze levels respected, never widened).
+
+---
+
+## 8.3 The floors (take the highest; each floor is one simple rule)
+
+Notation for a buy (a sell mirrors every sign): `S0 = plan.stopDist` (the original stop distance = 1R in price), `best = entryActual + mfeR x S0` (the best price reached so far), `D = plan.tp - entryActual` (distance to the take profit), `mfe = mfeR x S0` (the best profit so far in price). All inputs already exist in `SHB_TradeState` / `SHB_Forecast`.
+
+| # | Floor | Rule (buy) | Active in |
+|---|---|---|---|
+| F1 | **Break-even** (existing, one new trigger) | `entryActual + BEOffset` (`BEOffset` as in section 7.4.2 rule 5) once any break-even trigger fires | all profiles |
+| F2 | **Dip floor** (the existing structure trail) | last confirmed M5 minor / M15 main swing low in favor minus `TrailBuffer` (the unchanged Part 7 rule 6) | A, B |
+| F3 | **Leash floor** (cap the give-back) | once profit >= `LeashActivate` R: `best - Leash x S0` — the winner may never fall more than `Leash` R behind its own best price | A: activate at 1.0R, depth 0.75R; B: activate at 0.75R, depth 0.50R; C: off |
+| F4 | **Stair floor** (milestone locks) | the locked level for the current profit from the stair table: A: 2.0R locks 1.0R, 3.0R locks 1.5R; B: 1.5R locks 0.5R, 2.0R locks 1.0R, 3.0R locks 1.5R; C: none | A, B |
+| F5 | **Near-target floor** (the profit capture) | if `mfe >= 0.70 x D`: keep at least 60% of the profit so far -> `entryActual + 0.60 x mfe`; if `mfe >= 0.85 x D`: keep at least 75% -> `entryActual + 0.75 x mfe` | all profiles |
+
+- `desiredStop = max(all active floors)` for a buy. If it is not better than the current stop, nothing happens.
+- **F5 is the profit capture of this Part:** in the last third of the trip to the target, most of the open profit is locked, so a last-second turn cannot turn a win into a loss. On a standard HuBot trade (reward:risk near 1.2) F5 does most of the work; F3 and F4 mainly matter when the target is far (wide reward:risk).
+- Floors use only closed bars and values known at that moment — no look-ahead.
+
+Plain summary of the three profiles:
+
+| Profile | What it does after break-even |
+|---|---|
+| **A PATIENT** (calm trend) | Follows the dips with room; leash only from 1.0R and only 0.75R deep; stairs start late (2.0R); tightens properly only near the target |
+| **B GUARDED** (choppy / unclear) | The same machinery, tighter: leash from 0.75R and only 0.50R deep; stairs start at 1.5R |
+| **C NOTRAIL** (sideways) | Lifts nothing except break-even and the near-target floor; waits for the fixed target or the time stop |
+
+---
+
+## 8.4 Data structures and interface (exact)
+
+```cpp
+enum ENUM_HB_TRAIL_PROFILE { HB_TRAIL_NONE = 0, HB_TRAIL_PATIENT, HB_TRAIL_GUARDED, HB_TRAIL_NOTRAIL };
+
+// additions to the Part 7 structs (Config.mqh):
+//    SHB_TradeState gains:   ENUM_HB_TRAIL_PROFILE trailProfile;   // chosen at fill, locked for the trade
+//    SHB_TradeRecord gains:  ENUM_HB_TRAIL_PROFILE trailProfile;   // for the exit-reason report by profile
+
+class CHB_TrailManager
+{
+public:
+   bool Init(CHB_DataManager *data, CHB_InstrumentProfile *profile, CHB_StructureEngine *structure,
+             CHB_Calibrator *cal, CHB_ParamLibrary *lib, CHB_Logger *log);
+   ENUM_HB_TRAIL_PROFILE PickProfile();                   // once at fill; logs the reason (phase + ER rank)
+   double DesiredStop(const SHB_TradeState &t);           // each closed M5 bar after break-even; buy: higher = tighter
+   string Describe(const SHB_TradeState &t);              // which floor governs and why, e.g. "floor F5 near-target (0.60 x mfe = 1.08776)"
+};
+```
+
+**Integration (exact):**
+
+- `CHB_TradeManager` gains `CHB_TrailManager *trail` in `Init`.
+- On the fill event (`OnTradeEvent`): `t.trailProfile = trail.PickProfile();` — one log line.
+- Rule 5 (break-even) of section 7.4.2 gains the third trigger `mfe >= 1.0R`.
+- Rule 6 (structure trailing) of section 7.4.2 is replaced by: `desired = trail.DesiredStop(t)`, then the unchanged apply rules. `Describe()` output is written to the log whenever the stop moves.
+- The guarantees are untouched: the stop only moves in favor, the take profit is never moved, there is never a partial close, at most one stop modification per bar.
+
+---
+
+## 8.5 ParamLibrary additions (baseline, with provenance)
+
+| Parameter | Value | Tag |
+|---|---|---|
+| ChopThreshold (M30 ER rank below = choppy) | 0.40 | J |
+| Third break-even trigger (profit >= ... R) | 1.0 | J |
+| LeashActivate A / B / C (R) | 1.0 / 0.75 / off | J |
+| Leash depth A / B / C (R behind the best price) | 0.75 / 0.50 / off | J |
+| Stair table A | 2.0R locks 1.0R; 3.0R locks 1.5R | J |
+| Stair table B | 1.5R locks 0.5R; 2.0R locks 1.0R; 3.0R locks 1.5R | J |
+| Stair table C | none | J |
+| Near-target: share of D reached -> minimum kept share of mfe | >= 0.70 -> 0.60; >= 0.85 -> 0.75 | J |
+| Profile choice table (section 8.1) | as listed | J |
+| Everything else (`S0`, `best`, `mfe`, `D`, swing floors, `TrailBuffer`, `BEOffset`) | Parts 6 and 7 | T / S |
+
+The same numbers apply to every instrument class in this baseline; class modifiers may be added after Part 10 testing. Add all of it to `Docs/ParameterRegister.md`.
+
+---
+
+## 8.6 Worked example (acceptance target)
+
+The Part 7 Example A trade (BUY 0.32 lots at 1.08650, `S0 = 0.00218`, TP 1.08913, `D = 0.00263`): at fill the M30 phase is UPTREND and the ER rank is 0.55, so the profile is **PATIENT** (logged).
+
+- **Bar 7** (existing): the close 1.08790 is beyond `progressLevel` -> break-even at 1.08659. The trail is now awake.
+- **Bar 11** (existing): dip floor = swing low 1.08740 - 0.00038 = 1.08702. Profit at that moment is about 0.6R: F3 is not active yet (needs 1.0R), no stair applies, F5 is not reached (mfe is only ~53% of D) -> **F2 governs** -> stop to 1.08702 (identical to the Part 7 example).
+- **Bar 13** (new): price 1.08860, `mfe = 0.00210 = 0.96R`, `mfe / D = 0.80 >= 0.70` -> F5 floor = 1.08650 + 0.60 x 0.00210 = **1.08776**. F2's swing floor is lower -> **F5 governs** -> stop to 1.08776. Even if price turns hard now, the trade keeps at least 0.58R.
+- **Bar 15** (existing): the TP fills at 1.08913, `resultR = +1.21`.
+
+---
+
+## 8.7 Verification output
+
+- **Experts log:** one profile line at every fill; a line whenever the stop moves, naming the governing floor (`STOP 1.08776 floor F5 near-target, profile PATIENT`); at deinit a profile summary (count and average result R per profile).
+- **`trades_<symbol>.csv`:** two new columns — `trailProfile`, `stopMoveReason` (BE or F2..F5).
+- **Part 10 hook:** the exit-reason report (section 7.6) breaks `SL_BREAKEVEN` and `SL_TRAIL` down by profile — that is how the profile numbers get validated (OPEN-31).
+
+---
+
+## 8.8 Part 8 deliverables and acceptance tests
+
+**Deliverables (build order):**
+1. `Config.mqh` additions: `ENUM_HB_TRAIL_PROFILE`, the `trailProfile` field in `SHB_TradeState` and in `SHB_TradeRecord`.
+2. `ParamLibrary.mqh` additions (section 8.5) and `Docs/ParameterRegister.md` update.
+3. `TrailManager.mqh` (picker, floors, `Describe`).
+4. `TradeManager.mqh` integration (third break-even trigger, rule 6 replaced by `DesiredStop`, logs, CSV columns).
+5. Controller wiring: create the module, pass it to `TradeManager`; the fill event calls `PickProfile()`.
+
+**Acceptance tests (all must pass):**
+1. Compiles with 0 errors and 0 warnings; only the two inputs of section L; no chart objects; Part 8 sends, modifies and closes nothing by itself.
+2. Picker table: every constructed case (both trends calm and choppy, RANGE, TRANSITION, UNDEFINED, both directions) returns the profile of section 8.1; the reason is logged; the profile is stored in the trade state and survives a restart.
+3. Asleep before break-even: with no break-even trigger, no Part 8 floor changes the stop. All three break-even triggers work, and the first two reproduce the Part 7 example exactly.
+4. Forward-only, minimum step, once per bar, stops and freeze levels: the existing guarantees hold with the new floors; the take profit is never moved; there is never a partial close.
+5. Each floor reproduces its formula on constructed data (F2 as in Part 7; F3 activation and depth; F4 stair locks at 1.5R, 2.0R and 3.0R; F5 at 0.70 and 0.85 of D).
+6. Highest-floor rule: with several floors active the stop equals the maximum, and `Describe()` names exactly that floor.
+7. Profile NOTRAIL: F2, F3 and F4 never fire; F1 (all three triggers) and F5 still work.
+8. Profile lock: a phase flip to RANGE in the middle of a trade does not change the profile of the open trade (logged once).
+9. No look-ahead and determinism: live bar-by-bar and replay give identical stop histories for the same bars.
+10. The worked example of section 8.6 reproduces bar by bar within rounding.
+11. R-units: the same rules on EURUSD, XAUUSD and an index produce different stop prices but the same R-shaped behavior; `RankER` uses each symbol's own distribution.
+12. `trades_<symbol>.csv` carries the two new columns; the Strategy Tester run (real ticks, multi-month) ends without errors and prints the profile summary.
+13. All Part 7 examples and tests still reproduce — Part 7 changes only at the two named hooks (third break-even trigger, rule 6).
+
+---
+
+## 8.9 Open items for Part 8
+
+- OPEN-31: All Part 8 numbers (ChopThreshold 0.40, leash and stair tables, near-target shares, the 1.0R break-even trigger) are J baselines; validated in Part 10 with profile on/off runs (extends OPEN-25).
+- OPEN-32: The third break-even trigger (profit >= 1.0R) may scratch winners that would have reached the target — the classic break-even trade-off; decide from Part 10 data whether to keep, raise or remove it.
+- OPEN-33: Whether a profile may switch mid-trade (for example PATIENT -> GUARDED when the regime flips). Currently the profile is locked at fill for determinism.
+- OPEN-25 (carried): structure trailing on/off becomes "profiles A/B/C versus no trail at all" in the Part 10 ablation.
 
 ---
 
@@ -3097,8 +3380,9 @@ Add to `Config.mqh`: `#define HB_EMERGENCY_DRAWDOWN_PCT 15.0`. All other values 
 | 5 | Indicator layer: scoring, waits and caution (replaces vetoes) | **Defined (see PART 5)** |
 | 6 | Forecast engine, analog statistics, structure-based SL/TP/duration | **Defined (see PART 6)** |
 | 7 | Execution, risk manager (hard locks and account caution ladder per Part 4 section 4.7), trade management | **Defined (see PART 7)** |
-| 8 | Testing, walk-forward, full-set ablation, demo, small live | Next |
-| 9 | **Dashboard panel**: design finalized with the user, then built (section K2) | Pending (last) |
+| 8 | **Trail stop / profit capture**: advanced trailing and profit-capture rules for open trades (extends the Part 7 management, D76; the basic structure trailing already exists in section 7.4.2) | **Defined (see PART 8)** |
+| 9 | **Dashboard panel**: design finalized with the user, then built (section K2) | **Design finalized (see K2)** |
+| 10 | Testing, walk-forward, full-set ablation, demo, small live (final validation before live) | Pending (last) |
 
 ---
 
@@ -3109,18 +3393,18 @@ Add to `Config.mqh`: `#define HB_EMERGENCY_DRAWDOWN_PCT 15.0`. All other values 
 - OPEN-3: Server-time and session mapping details: finalize in Part 2/3.
 - OPEN-4: The user's screenshots of real and false reversals: collect before Part 4.
 - OPEN-5: Score weights (70/30 split and per-indicator weights): calibrate after signal-only testing.
-- OPEN-6: Dashboard design and content (section K2): decide together before Part 9.
+- ~~OPEN-6~~ CLOSED: dashboard design and content (section K2) finalized with the user (0.16, D91-D94); the build happens in Part 9.
 - OPEN-7: Part 2 baseline numbers to be refined with the user's screenshots (swings, zones, phase). See 2.14.
 - OPEN-8: Keep or drop `GAP` zones for INDEX/STOCK/ENERGY: decide after testing. See 2.14.
 - OPEN-9: Part 3 story list and formulas are baselines; refine with the user's screenshots. See 3.13.
 - OPEN-10: Part 3 type weights, norm() bounds and location weights: calibrate after signal-only testing. See 3.13.
 - OPEN-11: News filter availability (calendar works live, not in the Strategy Tester). DECIDED in Part 7: the news wait stays live-only (section 7.5). See 4.18.
-- OPEN-12: Part 4 thresholds and weights are J-tagged baselines, validated in Part 8. See 4.18.
+- OPEN-12: Part 4 thresholds and weights are J-tagged baselines, validated in Part 10. See 4.18.
 - OPEN-13: Counter-trend into a strong M30 trend: heavy caution (current) or full block in the first live period; decide from the shadow audit. See 4.18.
-- OPEN-14: Hard-lock numbers and account caution ladder: implemented in Part 7 as J baselines, validated in Part 8. See 4.18 and 7.13.
+- OPEN-14: Hard-lock numbers and account caution ladder: implemented in Part 7 as J baselines, validated in Part 10. See 4.18 and 7.13.
 - OPEN-15: Location Scorecard values and break-risk weights (J baselines). See 4.18.
 - OPEN-16: Shadow-audit decision guide (J). See 4.18.
-- OPEN-17: Part 5 indicator formulas, bounds and weights are J baselines; judged by the indicator audit and ablation in Part 8. See 5.16.
+- OPEN-17: Part 5 indicator formulas, bounds and weights are J baselines; judged by the indicator audit and ablation in Part 10. See 5.16.
 - OPEN-18: Tick-volume reliability per broker and symbol; RelVolume weight may go to 0 for some classes. See 5.16.
 - OPEN-19: Whether M30 should also feed RSIDiv and Squeeze. See 5.16.
 - OPEN-20: Measured `approachGap` for targets (currently a simple rule). See 6.16.
@@ -3128,12 +3412,15 @@ Add to `Config.mqh`: `#define HB_EMERGENCY_DRAWDOWN_PCT 15.0`. All other values 
 - OPEN-22: RRMin, EVMin, reach shares and PriorEdge are J baselines; the forecast calibration report decides. See 6.16.
 - OPEN-23: Recency weighting of analog samples. See 6.16.
 - OPEN-24: Whether shadow trades also feed the analog statistics. See 6.16.
-- OPEN-25: Whether structure trailing helps or hurts (ablation in Part 8). See 7.13.
+- OPEN-25: Whether trailing helps at all and which profile pays (ablation in Part 10, carried by OPEN-31). See 7.13.
 - OPEN-26: Time stop closes the trade; softer alternative to test. See 7.13.
 - OPEN-27: Session-data quality for the closure rule; 12-hour long-closure definition. See 7.13.
 - OPEN-28: All Part 7 numbers are J baselines (locks, ladder, emergency stop, management values). See 7.13.
 - OPEN-29: Calendar mapping for non-forex symbols is approximate. See 7.13.
 - OPEN-30: Commission in `resultR`. See 7.13.
+- OPEN-31: Part 8 trail-profile numbers (ChopThreshold 0.40, leash and stair tables, near-target shares, the 1.0R break-even trigger) are J baselines; validated in Part 10 with profile on/off runs. See 8.9.
+- OPEN-32: The 1.0R break-even trigger may scratch winners that would have reached the target; decide from Part 10 data whether to keep, raise or remove it. See 8.9.
+- OPEN-33: Whether a trail profile may switch mid-trade (currently locked at fill for determinism). See 8.9.
 
 ---
 
@@ -3153,6 +3440,10 @@ Add to `Config.mqh`: `#define HB_EMERGENCY_DRAWDOWN_PCT 15.0`. All other values 
 | 0.10 | **Part 6 added**: one forecast per confirmed setup from three timeframes; stop at the invalidation point plus the zone's typical penetration plus spread (no ATR multiples, never tightened); targets at the next real obstacle with HARD/SOFT classification, path-clarity rule and a reach cap from history; analog first-passage statistics (replay plus live) with shrinkage to a no-edge prior, back-off levels and cold-start rules; spread-aware expected value gate; no-chasing entry rule (market or limit at the retest); duration and time stop from analogs; risk-based lot sizing with tier, caution and cold-start multipliers under the built-in cap; coded rejection reasons; plan audit with forecast calibration report; extended `SHB_Forecast`; worked example; acceptance tests. Part 4 replay rule now registers historical samples |
 | 0.11 | **Single take profit (user decision).** Each trade has exactly one achievable take profit: the nearest real obstacle that gives acceptable reward, capped by how far similar reversals actually travelled. Removed the second target (TP2), the runner and the partial close from Part 1 (H.2, H.5, TradeManager, dashboard list) and from Part 6 (target selection, odds, forecast record, parameters, worked example, tests). `TP1` is now simply `TP` |
 | 0.12 | **Part 7 added**: one broker interface with a real executor and a paper broker (signal-only mode is full paper trading); pre-flight checks, server-side SL/TP, idempotent sending, retry classes, filling-mode choice; one active trade per symbol; hard locks implemented (daily 3%, drawdown 10% with a shared halt flag file, emergency stop at 15% closing all positions, open risk, margin, system, closure window), balance operations excluded from drawdown; account caution ladder computed from account-wide ledger; trade management (invalidation exit, time stop, maximum hold, break-even, structure trailing, pre-closure exit; stop only in favor, take profit never moved); closure rule from symbol sessions; news wait stays live-only (OPEN-11 decided); restart adoption; trade records, execution quality and exit-reason reports; worked examples and acceptance tests. Part 1 layout, constants and Part 4 lock reset text updated |
+| 0.13 | **Two trading inputs and no account restriction (user decision).** D17 amended: HuBot has **exactly two inputs**, declared in `HuBot.mq5` — `InpAllowTrading` (default false; false = signal-only paper trading, true = real orders) and `InpDisableRiskManagement` (default false; true = bypass every risk-management placement block — hard money locks, halt flag, emergency close-all, open-risk/margin/closure policy and the whole account caution ladder including the 3-loss probation — so HuBot keeps placing orders per the forecast; SYSTEM checks, physical broker limits, the Part 6 forecast gates and open-trade management are never bypassed). D83 added: the build works on **demo and real accounts from the beginning**; compile-time `HB_BUILD_MODE` and `HB_ALLOW_REAL_ACCOUNT` removed. Updated sections A, B, C, D (D12, D17, D21, new D81-D83), E.1, G, I.1, J, K2, L, O, Part 4 (4.7.1, 4.7.3, 4.7.4), Part 7 (D71, D74, D75, D80, 7.1.2, 7.2.1, 7.2.2, 7.3.1, 7.3.2, tests), all Part acceptance tests and this change log |
+| 0.14 | **Roadmap restructured (user decision): Part 8 is now trail stop / profit capture.** Roadmap row 8 changed from "Testing, walk-forward, full-set ablation, demo, small live" to **"Trail stop / profit capture"** (advanced trailing and profit-capture rules for open trades, extending the Part 7 management of D76; the basic structure trailing already exists in section 7.4.2). The testing phase moved to **Part 10** (final validation before live), and all 17 references that pointed to "Part 8" as the testing part (D41, section 4.1 validation rule, the indicator audit, the forecast calibration, the exit-reason report, the Location Scorecard profitability note and OPEN-12/14/17/25/28/30) now point to Part 10. Dashboard (Part 9) status changed from "last" to "after Part 8"; wordings in sections A.9, D22 and K2 updated accordingly. The new Part 8 section itself is to be written next (research and expert opinion on the trailing process were produced in this session) |
+| 0.15 | **Part 8 added: Trail Stop and Profit Capture.** Three trail profiles picked once at fill from data HuBot already has — PATIENT (calm trend), GUARDED (choppy trend / transition), NOTRAIL (sideways range; D84, D88) — using the M30 phase and the symbol's own Efficiency-Ratio rank (ChopThreshold 0.40, J). The trail sleeps until break-even, which gains a third trigger: profit >= 1.0R (D85). After break-even the stop is the highest of up to five floors (D86): F1 break-even, F2 the existing structure trail, F3 a leash that caps the give-back behind the best price, F4 milestone stair locks, and F5 the near-target profit capture (lock 60% of open profit from 70% of the way to the TP, 75% from 85%). All floors are R- or TP-share based, so one rule set fits every symbol (D87), mirrored for buys and sells (D89). New module `CHB_TrailManager` computes stops only; `CHB_TradeManager` applies them with the unchanged Part 7 guarantees (stop only in favor, TP never moved, no partials). Profile numbers are J baselines validated in Part 10 (D90, OPEN-31/32/33). Sections E.1, E.2, D76, 7.1.1, 7.1.6 (record), 7.4.2, roadmap row 8 status and OPEN-25 updated |
+| 0.16 | **Part 9 dashboard design finalized with the user (section K2, D91-D94).** One read-only panel, top-left, in fixed group order: header line (version, HEDGING, DEMO/REAL + account number, server clock), symbol line (class, OPEN/CLOSED/PAUSED, live spread), SETTINGS (the two inputs), MARKET (trend + steady/choppy, support, resistance), FORECAST (exactly 2 rows: colored BUY/SELL, then entry/lot/SL/TP with money and duration), TRADE (exactly 3 rows: colored BUY/SELL + LIMIT/OPEN, then entry/lot/SL/TP/P-L/To-target with ask-or-bid live at the end, then bars x/x and minutes; HuBot's own trades only), EVENTS / ACTION (one neutral row for the latest forecast decision and one for the latest trading event), HISTORY (signals, wins, losses, colored net). Appearance locked to the user's reference picture: solid panel `C'0,43,54'`, text `C'131,148,150'`, separators `C'46,81,90'`, Segoe UI 11 (headers, double-drawn) / 10 (body); only BUY/SELL words in FORECAST/TRADE and profit/loss values are colored. Hard rule: the panel measures every row with `TextGetSize` and auto-sizes - no truncation, no overlap (K2-T1). Refresh: 1 Hz timer + new-bar + events, rewriting only changed text; constant object count; no new inputs. OPEN-6 closed; A.9, D22, E.1 and roadmap row 9 updated |
 
 ---
 
