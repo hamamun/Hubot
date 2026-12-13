@@ -272,7 +272,7 @@ public:
       //--- spread distribution READ FROM THE BARS' SPREAD FIELD (G.2), in price units
       double spr[];
       ArrayResize(spr, n);
-      double pt = m_prof.Point();
+      double pt = (m_prof != NULL) ? m_prof.Point() : _Point;
       for(int i = 0; i < n; i++)
          spr[i] = (double)rates[i].spread * pt;
 
@@ -307,7 +307,7 @@ public:
       m_cal[tfIdx].calWindowUsed   = na;
 
       //--- thresholds (library values, clamped + smoothed) --------------
-      //|  G.1/J: climaxRank 97 and spikeRank 99.5 are library thresholds;
+      //|  G.1/J: climaxRank 0.97 and spikeRank 0.995 are library thresholds;
       //|  calibration re-states them against the library baseline with the
       //|  clamp result logged (safety rules 1 and 2 of G.2).
       string tfName = EnumToString(tf);
@@ -381,8 +381,8 @@ public:
    double AtrMed(const int t)     const { return(m_ready[t] ? m_cal[t].atrMed : 0.0); }
    double ClimaxRange(const int t)const { return(m_ready[t] ? m_cal[t].climaxRange : 0.0); }
    double SpikeRange(const int t) const { return(m_ready[t] ? m_cal[t].spikeRange : 0.0); }
-   double ClimaxRank(const int t) const { return(m_ready[t] ? m_cal[t].climaxRank : 97.0); }
-   double SpikeRank(const int t)  const { return(m_ready[t] ? m_cal[t].spikeRank : 99.5); }
+   double ClimaxRank(const int t) const { return(m_ready[t] ? m_cal[t].climaxRank : 0.97); }
+   double SpikeRank(const int t)  const { return(m_ready[t] ? m_cal[t].spikeRank : 0.995); }
    int    WindowUsed(const int t) const { return(m_ready[t] ? m_cal[t].calWindowUsed : 0); }
    int    SampleCount(const int t)const { return(m_ready[t] ? m_cal[t].sampleCount : 0); }
 

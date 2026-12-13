@@ -31,7 +31,7 @@ public:
    bool Init(const string symbol, const long magic, CHB_Logger *log)
      {
       m_log      = log;
-      m_path     = HB_FILES_DIR + HB_STATE_PREFIX + HB_SanitizeName(symbol) + "_"
+      m_path     = HB_FILES_DIR + HB_SanitizeName(symbol) + "_"
                   + IntegerToString(magic) + ".dat";
       m_inTester = (bool)MQLInfoInteger(MQL_TESTER);
       m_enabled  = !m_inTester;   // M: no state load/save in the tester

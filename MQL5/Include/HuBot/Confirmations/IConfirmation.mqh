@@ -25,7 +25,7 @@ int HB_TfIndex(const ENUM_TIMEFRAMES tf)
   }
 
 //+------------------------------------------------------------------+
-//| CHB_Ring - fixed-size ring of the last HB_IND_BAR values, with    |
+//| CHB_Ring - fixed-size ring of the last HB_IND_RING values, with   |
 //| newest-first access and simple statistics (barsAgo 0 = newest).   |
 //+------------------------------------------------------------------+
 class CHB_Ring

@@ -3,8 +3,8 @@
 //| HuBot - part of the PA side (F.3): ATR level, rank and peak.      |
 //| Part 1: indicator calculations. Part 5 (5.2) adds the scoring.    |
 //+------------------------------------------------------------------+
-#ifndef HUBOT_CONF_ATRVOLATILITY_MQH
-#define HUBOT_CONF_ATRVOLATILITY_MQH
+#ifndef HUBOT_CONF_VOLATILITY_MQH
+#define HUBOT_CONF_VOLATILITY_MQH
 
 #include <HuBot\Confirmations\IConfirmation.mqh>
 
@@ -148,4 +148,4 @@ public:
    ~CHB_Conf_Volatility() { Deinit(); }
   };
 
-#endif // HUBOT_CONF_ATRVOLATILITY_MQH
+#endif // HUBOT_CONF_VOLATILITY_MQH

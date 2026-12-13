@@ -391,6 +391,13 @@ public:
       //|  position expiry, spread-spike guard
      }
 
+   //--- OnTester: the criterion formula is built in Part 10 (J row);
+   //|  E.1 requires the forward to exist from the start
+   double OnTester() const
+     {
+      return(0.0);
+     }
+
    //--- OnTradeTransaction: order/deal feedback (Part 7 wires it) -----
    void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request,
                            const MqlTradeResult &result)

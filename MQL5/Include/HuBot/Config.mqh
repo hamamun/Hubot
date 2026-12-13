@@ -84,7 +84,6 @@ enum ENUM_HB_BUF
 #define HB_CALIB_RETRY_SECS     60         // retry interval for a failed daily recalibration
 #define HB_DECISION_CSV         "decisions_"
 #define HB_LOG_FILE_PREFIX      "log_"
-#define HB_STATE_PREFIX         "state_"
 
 //--- filename/global-variable-safe version of a symbol name ------------------
 //|  broker symbols may contain '.', '#', '-' which are unsafe in file names
@@ -171,8 +170,8 @@ struct SHB_CalValues
    double            atrMed;             // median ATR(14)
    double            climaxRange;        // value at climaxRank percentile of ranges
    double            spikeRange;         // value at spikeRank percentile of ranges
-   double            climaxRank;         // threshold rank after clamp/smooth (lib 97)
-   double            spikeRank;          // threshold rank after clamp/smooth (lib 99.5)
+   double            climaxRank;         // threshold rank after clamp/smooth (lib 0.97)
+   double            spikeRank;          // threshold rank after clamp/smooth (lib 0.995)
    int               calWindowUsed;      // bars actually used for the measurements
    int               sampleCount;        // closed bars measured
   };

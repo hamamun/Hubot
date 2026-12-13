@@ -27,7 +27,7 @@ private:
    string               m_curBase;
    string               m_curProfit;
    int                  m_digits;
-   int                  m_pointDigits;
+
    double               m_tickSize;
    double               m_tickValue;
    double               m_point;
@@ -102,9 +102,7 @@ private:
          if(ContainsAny(p, majors)) return(HB_CLASS_FOREX_MAJOR);
          if(ContainsAny(p, exotic)) return(HB_CLASS_FOREX_EXOTIC);
          if(ContainsAny(p, minor))  return(HB_CLASS_FOREX_MINOR);
-         // unknown forex pair: minor is the safer (non-conservative) guess? No - OTHER is the
-         // conservative set; but a FOREX calc mode with a plain6-letter name is almost surely
-         // a minor. Use minor only when the name looks like a 6-letter pair.
+         // a FOREX calc mode with a plain 6-letter name is almost surely a minor pair
          string up = name;
          StringToUpper(up);
          if(StringLen(up) == 6)
@@ -123,13 +121,12 @@ public:
       m_calcMode = 0;
       m_name = ""; m_path = ""; m_curBase = ""; m_curProfit = "";
       m_digits = 0;
-      m_pointDigits = 0;
       m_point = 0; m_tickSize = 0; m_tickValue = 0;
       m_contractSize = 0;
       m_minLot = 0; m_maxLot = 0; m_stepLot = 0;
       m_stopsLevel = 0; m_freezeLevel = 0;
       m_fillModes = 0;
-      m_tradeMode = SYMBOL_TRADE_MODE_LONG;
+      m_tradeMode = SYMBOL_TRADE_MODE_FULL;
       m_gmtOffset = 0;
       m_offsetValid = false;
       m_offsetTime = 0;
@@ -298,15 +295,15 @@ public:
    bool                    OffsetValid()   const { return(m_offsetValid); }
 
    //--- may this direction be opened on this symbol? (Part 7 pre-flight)
-   //|  SYMBOL_TRADE_MODE_CLOSE = closing only, so it allows no opening.
+   //|  Enum members: DISABLED / LONGONLY / SHORTONLY / CLOSEONLY / FULL.
+   //|  CLOSEONLY allows no opening; FULL allows both directions.
    bool AllowsBuy() const
      {
-      return(m_tradeMode == SYMBOL_TRADE_MODE_LONG || m_tradeMode == SYMBOL_TRADE_MODE_LONGONLY);
+      return(m_tradeMode == SYMBOL_TRADE_MODE_FULL || m_tradeMode == SYMBOL_TRADE_MODE_LONGONLY);
      }
    bool AllowsSell() const
      {
-      return(m_tradeMode == SYMBOL_TRADE_MODE_LONG || m_tradeMode == SYMBOL_TRADE_MODE_SHORT
-             || m_tradeMode == SYMBOL_TRADE_MODE_SHORTONLY);
+      return(m_tradeMode == SYMBOL_TRADE_MODE_FULL || m_tradeMode == SYMBOL_TRADE_MODE_SHORTONLY);
      }
   };
 

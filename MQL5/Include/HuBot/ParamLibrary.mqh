@@ -72,11 +72,13 @@ private:
         {
          case HB_CLASS_FOREX_MAJOR:
          case HB_CLASS_FOREX_MINOR:
-            // G.1: weekend closure rule (default), standard weights
+            // G.1: weekend closure rule (default); RelVolume x0.8 (tick volume is a weak proxy)
+            p.relVolWeightMult = 0.8;
             break;
          case HB_CLASS_FOREX_EXOTIC:
             p.widerSpreadTol   = true;
             p.exoticSpreadTighten = true;
+            p.relVolWeightMult = 0.8;   // G.1/5.5: FOREX classes RelVolume x0.8
             break;
          case HB_CLASS_METAL:
             p.volCautionStrong = true;     // spikes are common

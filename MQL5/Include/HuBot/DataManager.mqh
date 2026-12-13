@@ -165,7 +165,7 @@ public:
          return(false);
       int h = m_handles[t][id];
       if(h == INVALID_HANDLE)
-         return(false); // e.g. EMA200 asked on M15/M30 - by design only M30 has it
+         return(false); // e.g. EMA200 asked on M5/M15 - by design only M30 has it
       ArraySetAsSeries(out, true);
       int n = CopyBuffer(h, 0, shift, count, out);
       return(n == count);

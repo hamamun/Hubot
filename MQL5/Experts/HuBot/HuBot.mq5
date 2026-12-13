@@ -58,6 +58,15 @@ void OnTimer()
   }
 
 //+------------------------------------------------------------------+
+//| OnTester: criterion formula arrives with Part 10 (J); E.1        |
+//| requires the forward from the start                                |
+//+------------------------------------------------------------------+
+double OnTester()
+  {
+   return(g_controller.OnTester());
+  }
+
+//+------------------------------------------------------------------+
 //| Trade transaction feedback (Part 7 wires the handling)            |
 //+------------------------------------------------------------------+
 void OnTradeTransaction(const MqlTradeTransaction &trans,
