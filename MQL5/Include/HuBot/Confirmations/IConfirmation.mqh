@@ -89,7 +89,7 @@ public:
       double tmp[HB_IND_RING];
       for(int k = 0; k < n; k++)
          tmp[k] = At(k);
-      ArraySort(tmp, n, 0, SORT_ASCEND);
+      ArraySort(tmp);   // MQL5 sorts the whole array ascending (needed for the median)
       if(n % 2 == 1)
          return(tmp[n / 2]);
       return((tmp[n / 2 - 1] + tmp[n / 2]) * 0.5);

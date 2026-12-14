@@ -88,7 +88,7 @@ private:
      {
       if(m_locked)
         {
-         GlobalVariableDelete(m_lockName);
+         GlobalVariableDel(m_lockName);
          m_locked = false;
         }
      }
@@ -232,7 +232,7 @@ public:
 
       //--- account facts (acceptance test 4) + algo-trading state
       string mm;
-      switch(AccountInfoInteger(ACCOUNT_MARGIN_MODE))
+      switch((int)AccountInfoInteger(ACCOUNT_MARGIN_MODE))   // cast: switch works on int
         {
          case ACCOUNT_MARGIN_MODE_RETAIL_NETTING: mm = "NETTING";     break;
          case ACCOUNT_MARGIN_MODE_RETAIL_HEDGING: mm = "HEDGING";     break;

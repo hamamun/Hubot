@@ -82,7 +82,7 @@ public:
       string fsym = HB_SanitizeName(symbol);
       // text log (append)
       string logName = HB_FILES_DIR + HB_LOG_FILE_PREFIX + fsym + ".log";
-      m_logHandle = FileOpen(logName, FILE_READ | FILE_WRITE | FILE_TEXT | FILE_ANSI, '\n', CP_ACP);
+      m_logHandle = FileOpen(logName, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI, '\n', CP_ACP);
       if(m_logHandle != INVALID_HANDLE)
         {
          FileSeek(m_logHandle, 0, SEEK_END);
@@ -91,10 +91,10 @@ public:
       // decision CSV (append; header when new/empty) - K: always on
       // written as raw text lines: DecisionRow builds the comma-joined row itself
       string csvName = HB_FILES_DIR + HB_DECISION_CSV + fsym + ".csv";
-      m_csvHandle = FileOpen(csvName, FILE_READ | FILE_WRITE | FILE_TEXT | FILE_ANSI, '\n', CP_ACP);
+      m_csvHandle = FileOpen(csvName, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI, '\n', CP_ACP);
       if(m_csvHandle != INVALID_HANDLE)
         {
-         long size = FileSize(m_csvHandle);
+         long size = (long)FileSize(m_csvHandle);
          FileSeek(m_csvHandle, 0, SEEK_END);
          if(size == 0)
             WriteCsvRaw("time,tf,state,zoneId,prices,scorePA,scoreIND,waits,caution,confidence,"
