@@ -257,6 +257,13 @@ public:
             continue;   // completed on this very bar: its close cannot beat its own trigger
          if(!haveC)
             continue;
+         //--- outside the follow window: only EXPIRED (3.4.4: resolved
+         //|  within FollowWindowBars closed bars - never later)
+         if(age > p.followWindowBars)
+           {
+            Resolve(r, HB_FOLLOW_EXPIRED, c1.time, 0.0, t);
+            continue;
+           }
          bool confirmed, failed;
          if(r.s.direction > 0)
            {
@@ -275,8 +282,6 @@ public:
            }
          else if(failed)
             Resolve(r, HB_FOLLOW_FAILED, c1.time, 0.0, t);
-         else if(age > p.followWindowBars)
-            Resolve(r, HB_FOLLOW_EXPIRED, c1.time, 0.0, t);
         }
      }
 
