@@ -164,7 +164,7 @@ private:
       int slot = Slot(tfIdx, layer);
       int base = SwBase(tfIdx, layer);
       int n    = m_swN[slot];
-      int typ  = isH ? HB_SWING_HIGH : HB_SWING_LOW;
+      ENUM_HB_SWING_TYPE typ = isH ? HB_SWING_HIGH : HB_SWING_LOW;
       if(isH && isL && n > 0 && m_sw[base + n - 1].type == HB_SWING_HIGH)
          typ = HB_SWING_LOW;   // both true: prefer the type that continues the alternation
 

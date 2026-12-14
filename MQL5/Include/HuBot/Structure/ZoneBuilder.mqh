@@ -159,11 +159,10 @@ private:
         {
          //--- chain members whose gap to the chain head is <= tol
          int j = i;
-         double cLo = lo[i], cHi = up[i];
+         double cHi = up[i];
          while(j + 1 < m && (lo[j + 1] - cHi) <= tol)
            {
             j++;
-            cLo = MathMin(cLo, lo[j]);
             cHi = MathMax(cHi, up[j]);
            }
          if(j == i)
@@ -172,43 +171,89 @@ private:
             i++;
             continue;
            }
-         //--- role from member types; BOTH when price reacted both sides
-         bool hasH = false, hasL = false;
-         for(int k = i; k <= j; k++)
+         //--- emit the chain; when it is wider than maxW the densest
+         //|  sub-cluster becomes one zone and the remaining members
+         //|  form separate zones (2.5.2), each checked against maxW
+         int sFrom[128];
+         int sTo[128];
+         int sp = 0;
+         sFrom[0] = i;
+         sTo[0]   = j;
+         sp       = 1;
+         while(sp > 0)
            {
-            if(type[k] > 0) hasH = true;
-            else            hasL = true;
-           }
-         ENUM_HB_ZONE_ROLE role = (hasH && hasL) ? HB_ROLE_BOTH
-                                  : (hasH ? HB_ROLE_RESISTANCE : HB_ROLE_SUPPORT);
-         //--- maximum width: keep the densest window (2.5.2)
-         double cLower = cLo, cUpper = cHi;
-         if(maxW > 0 && (cUpper - cLower) > maxW)
-           {
-            int bestA = i, bestB = i, bestCnt = 0;
-            for(int a = i; a <= j; a++)
+            sp--;
+            int rFrom = sFrom[sp], rTo = sTo[sp];
+            if(rTo <= rFrom)
+               continue;   // a lone member is not a cluster (2.5.1)
+            double rLo = lo[rFrom], rHi = up[rFrom];
+            for(int k = rFrom + 1; k <= rTo; k++)
               {
-               int cnt = 0;
-               for(int b = a; b <= j; b++)
+               rLo = MathMin(rLo, lo[k]);
+               rHi = MathMax(rHi, up[k]);
+              }
+            if(maxW > 0 && (rHi - rLo) > maxW)
+              {
+               //--- densest sub-cluster inside this range (2.5.2)
+               int bestA = rFrom, bestB = rFrom, bestCnt = 0;
+               for(int a = rFrom; a <= rTo; a++)
                  {
-                  if(lo[b] - up[a] > maxW)
-                     break;
-                  cnt++;
+                  int cnt = 0;
+                  for(int b = a; b <= rTo; b++)
+                    {
+                     if(lo[b] - up[a] > maxW)
+                        break;
+                     cnt++;
+                    }
+                  if(cnt > bestCnt)
+                    {
+                     bestCnt = cnt;
+                     bestA = a;
+                     bestB = a + cnt - 1;   // last member of the window
+                    }
                  }
-               if(cnt > bestCnt)
+               //--- the sub-cluster's own bounds, capped to max width
+               double wLo = lo[bestA], wHi = up[bestA];
+               for(int b = bestA + 1; b <= bestB; b++)
+                  wHi = MathMax(wHi, up[b]);
+               if(wHi - wLo > maxW)
+                  wHi = wLo + maxW;
+               bool hasH = false, hasL = false;
+               for(int k = bestA; k <= bestB; k++)
                  {
-                  bestCnt = cnt;
-                  bestA = a;
-                  bestB = b;
+                  if(type[k] > 0) hasH = true;
+                  else            hasL = true;
+                 }
+               ENUM_HB_ZONE_ROLE role = (hasH && hasL) ? HB_ROLE_BOTH
+                                        : (hasH ? HB_ROLE_RESISTANCE : HB_ROLE_SUPPORT);
+               m_zones.AddZone(tf, HB_SRC_SWING_CLUSTER, role, wLo, wHi, t);
+               //--- the remaining members form separate zones (2.5.2)
+               if(bestA > rFrom)
+                 {
+                  sFrom[sp] = rFrom;
+                  sTo[sp]   = bestA - 1;
+                  sp++;
+                 }
+               if(bestB < rTo)
+                 {
+                  sFrom[sp] = bestB + 1;
+                  sTo[sp]   = rTo;
+                  sp++;
                  }
               }
-            cLower = lo[bestA];
-            for(int b = bestA; b <= bestB; b++)
-               cUpper = MathMax(cUpper, up[b]);
-            if(cUpper - cLower > maxW)
-               cUpper = cLower + maxW;
+            else
+              {
+               bool hasH = false, hasL = false;
+               for(int k = rFrom; k <= rTo; k++)
+                 {
+                  if(type[k] > 0) hasH = true;
+                  else            hasL = true;
+                 }
+               ENUM_HB_ZONE_ROLE role = (hasH && hasL) ? HB_ROLE_BOTH
+                                        : (hasH ? HB_ROLE_RESISTANCE : HB_ROLE_SUPPORT);
+               m_zones.AddZone(tf, HB_SRC_SWING_CLUSTER, role, rLo, rHi, t);
+              }
            }
-         m_zones.AddZone(tf, HB_SRC_SWING_CLUSTER, role, cLower, cUpper, t);
          i = j + 1;
         }
      }
