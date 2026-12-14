@@ -92,7 +92,10 @@ private:
          return(false);
       int N = p.priorMoveBars;
       SHB_Candle a, b;
-      if(!GetC(t, f + 1, a) || !GetC(t, f + N, b))
+      //--- the N closed bars before the pattern = shifts f+1..f+N;
+      //--- close_start = close BEFORE that window (f+N+1), same convention
+      //--- as FADING ("reference close = shift nb+1") and PriorMove()
+      if(!GetC(t, f + 1, a) || !GetC(t, f + N + 1, b))
          return(false);
       double net = a.close - b.close;
       legs = MathAbs(net) / medLeg;
