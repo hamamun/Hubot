@@ -15,6 +15,7 @@
 #include <HuBot\DataManager.mqh>
 #include <HuBot\Calibrator.mqh>
 #include <HuBot\StructureEngine.mqh>
+#include <HuBot\CandleReader.mqh>
 #include <HuBot\StateStore.mqh>
 #include <HuBot\Confirmations\ConfAggregator.mqh>
 
@@ -36,6 +37,7 @@ private:
    CHB_Calibrator          m_cal;
    CHB_ConfAggregator      m_conf;
    CHB_StructureEngine     m_struct;
+   CHB_CandleReader        m_candles;
    CHB_StateStore          m_state;
    bool                    m_warmed;   // D30 warm-up finished
 
@@ -125,6 +127,7 @@ private:
          if(!m_warmed)
            {
             m_struct.WarmUp();
+            m_candles.WarmUp();
             m_warmed = true;
            }
          SaveState();
@@ -195,7 +198,10 @@ private:
       if(m30New) m_struct.WriteZonesCsv();
       m_struct.AppendNewEventsCsv();
 
-      //--- step 3  : zone detection                   -> Part 3
+      //--- step 3  : candle reading (Part 3) - after structure, order M30, M15, M5 (3.1)
+      if(m30New) m_candles.OnNewBar(PERIOD_M30);
+      if(m15New) m_candles.OnNewBar(PERIOD_M15);
+      m_candles.OnNewBar(PERIOD_M5);
       //--- step 4  : candidate generation             -> Part 4
       //--- step 5  : confirmation aggregation + score -> Part 5
       //--- step 6  : news, session and spread filters -> Part 6
@@ -339,10 +345,21 @@ public:
          m_log.Close();
          return(false);
         }
+      //--- 7b. candle reader (Part 3): init after the engine, warm-up
+      //|  with it once history is ready (D30)
+      if(!m_candles.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_struct, &m_log))
+        {
+         m_log.Error("Candle reader initialization failed");
+         m_cal.Deinit();
+         m_data.Deinit();
+         m_log.Close();
+         return(false);
+        }
       m_warmed = false;
       if(m_historyReady)
         {
          m_struct.WarmUp();
+         m_candles.WarmUp();
          m_warmed = true;
         }
 
@@ -432,6 +449,7 @@ public:
    double OnTester()
      {
       m_struct.LogScorecard();   // end-of-run scorecard (test 22)
+      m_candles.PrintDistribution();   // story/follow distribution (3.11)
       return(0.0);
      }
 
@@ -448,6 +466,7 @@ public:
      {
       SaveState();
       m_struct.WriteZonesCsv();   // final zones snapshot (2.12)
+      m_candles.WriteCandlesCsv(); // flush any queued candle rows (3.11)
       m_conf.Deinit();
       m_data.Deinit();
       m_cal.Deinit();
@@ -467,6 +486,7 @@ public:
    CHB_Calibrator        *Cal()                  { return(&m_cal); }
    CHB_ConfAggregator    *Conf()                 { return(&m_conf); }
    CHB_StructureEngine   *Structure()             { return(&m_struct); }
+   CHB_CandleReader      *Candles()               { return(&m_candles); }
   };
 
 #endif // HUBOT_CONTROLLER_MQH
