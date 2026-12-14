@@ -356,6 +356,7 @@ struct SHB_MapContext
    int      inZoneId;         // -1 if none
    bool     atQualifiedZone;
    int      nearestSupportId, nearestResistanceId;
+   double   nearestSupportScore, nearestResistanceScore;  // 2.7: returned "with score"
    double   distToSupport, distToResistance;      // price distance
    double   distToSupportLegs, distToResistanceLegs; // in median M15 legs
   };

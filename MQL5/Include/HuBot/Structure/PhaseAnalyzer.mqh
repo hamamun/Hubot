@@ -298,12 +298,15 @@ private:
       //--- e4: correction/impulse ratio rising versus the previous pair
       if(impN >= 2 && corN >= 2)
         {
-         double imp0 = legs[impIdx[0]].amplitude, imp1 = legs[impIdx[1]].amplitude;
-         double cor0 = legs[corIdx[0]].amplitude, cor1 = legs[corIdx[1]].amplitude;
-         if(imp0 > 0.0 && imp1 > 0.0)
+         //--- legs are oldest -> newest: the LAST pair sits at index n-1
+         double impLast = legs[impIdx[impN - 1]].amplitude;
+         double impPrev = legs[impIdx[impN - 2]].amplitude;
+         double corLast = legs[corIdx[corN - 1]].amplitude;
+         double corPrev = legs[corIdx[corN - 2]].amplitude;
+         if(impLast > 0.0 && impPrev > 0.0)
            {
-            double ratioLast = cor0 / imp0;
-            double ratioPrev = cor1 / imp1;
+            double ratioLast = corLast / impLast;
+            double ratioPrev = corPrev / impPrev;
             e4 = HB_Clamp01((ratioLast - ratioPrev) / 0.3);
            }
         }
@@ -342,7 +345,20 @@ private:
      }
 
    //--- the full per-layer step: derive -> events -> scores (2.4) ---
-   void ProcessLayer(const int tfIdx, const ENUM_HB_LAYER layer, const double close, const datetime t)
+   //--- PHASE change log (2.12: every phase change is an INFO line) --
+   void LogPhase(const int tfIdx, const ENUM_HB_LAYER layer, const ENUM_HB_PHASE a,
+                 const ENUM_HB_PHASE b, const datetime t) const
+     {
+      if(m_log == NULL || a == b)
+         return;
+      m_log.Info("PHASE " + EnumToString(m_data.Tf(tfIdx))
+                 + (layer == HB_LAYER_MINOR ? " minor" : "")
+                 + " " + PhaseName(a) + "->" + PhaseName(b)
+                 + " " + TimeToString(t, TIME_DATE | TIME_SECONDS));
+     }
+
+   void ProcessLayer(const int tfIdx, const ENUM_HB_LAYER layer, const double close,
+                     const double prevClose, const bool prevValid, const datetime t)
      {
       int sl = Slot(tfIdx, layer);
       m_slot[sl].barsInPhase++;
@@ -416,62 +432,81 @@ private:
       int protId = FindProtected(tfIdx, layer, phase);
       m_slot[sl].protectedSwingId = protId;
 
+      //--- crossing tests: an event fires when the close CROSSES the level,
+      //|  not on every later close beyond it (no duplicate events, D25)
+      bool canCross = (!prevValid);
       if(phase == HB_PHASE_UPTREND && hOK)
         {
-         if(close >= sH.price + buf)
+         bool crossUp = close >= sH.price + buf
+                        && (canCross || prevClose < sH.price + buf);
+         if(crossUp)
            {
             Fire(tfIdx, layer, HB_EVT_BOS_UP, sH.price, close, phase, t);
             m_slot[sl].lastBosTime  = t;
             m_slot[sl].lastBosPrice = sH.price;
            }
-         else if(protId >= 0 && close <= PriceOfId(tfIdx, layer, protId) - buf)
+         else if(protId >= 0)
            {
             double lvl = PriceOfId(tfIdx, layer, protId);
-            Fire(tfIdx, layer, HB_EVT_CHOCH_DOWN, lvl, close, HB_PHASE_TRANSITION, t);
-            m_slot[sl].lastChochTime  = t;
-            m_slot[sl].lastChochPrice = lvl;
-            m_slot[sl].afterChoch     = true;
-            m_slot[sl].trendBefore    = HB_PHASE_UPTREND;
-            m_slot[sl].phase          = HB_PHASE_TRANSITION;   // same-bar rule (2.4.2, test 8)
-            m_slot[sl].barsInPhase    = 0;
+            if(close <= lvl - buf && (canCross || prevClose > lvl - buf))
+              {
+               Fire(tfIdx, layer, HB_EVT_CHOCH_DOWN, lvl, close, HB_PHASE_TRANSITION, t);
+               LogPhase(tfIdx, layer, HB_PHASE_UPTREND, HB_PHASE_TRANSITION, t);
+               m_slot[sl].lastChochTime  = t;
+               m_slot[sl].lastChochPrice = lvl;
+               m_slot[sl].afterChoch     = true;
+               m_slot[sl].trendBefore    = HB_PHASE_UPTREND;
+               m_slot[sl].phase          = HB_PHASE_TRANSITION;   // same-bar rule (2.4.2, test 8)
+               m_slot[sl].barsInPhase    = 0;
+              }
            }
         }
       else if(phase == HB_PHASE_DOWNTREND && lOK)
         {
-         if(close <= sL.price - buf)
+         bool crossDn = close <= sL.price - buf
+                        && (canCross || prevClose > sL.price - buf);
+         if(crossDn)
            {
             Fire(tfIdx, layer, HB_EVT_BOS_DOWN, sL.price, close, phase, t);
             m_slot[sl].lastBosTime  = t;
             m_slot[sl].lastBosPrice = sL.price;
            }
-         else if(protId >= 0 && close >= PriceOfId(tfIdx, layer, protId) + buf)
+         else if(protId >= 0)
            {
             double lvl = PriceOfId(tfIdx, layer, protId);
-            Fire(tfIdx, layer, HB_EVT_CHOCH_UP, lvl, close, HB_PHASE_TRANSITION, t);
-            m_slot[sl].lastChochTime  = t;
-            m_slot[sl].lastChochPrice = lvl;
-            m_slot[sl].afterChoch     = true;
-            m_slot[sl].trendBefore    = HB_PHASE_DOWNTREND;
-            m_slot[sl].phase          = HB_PHASE_TRANSITION;
-            m_slot[sl].barsInPhase    = 0;
+            if(close >= lvl + buf && (canCross || prevClose < lvl + buf))
+              {
+               Fire(tfIdx, layer, HB_EVT_CHOCH_UP, lvl, close, HB_PHASE_TRANSITION, t);
+               LogPhase(tfIdx, layer, HB_PHASE_DOWNTREND, HB_PHASE_TRANSITION, t);
+               m_slot[sl].lastChochTime  = t;
+               m_slot[sl].lastChochPrice = lvl;
+               m_slot[sl].afterChoch     = true;
+               m_slot[sl].trendBefore    = HB_PHASE_DOWNTREND;
+               m_slot[sl].phase          = HB_PHASE_TRANSITION;
+               m_slot[sl].barsInPhase    = 0;
+              }
            }
         }
       else if(phase == HB_PHASE_TRANSITION && m_slot[sl].afterChoch)
         {
          //--- BOS in the OLD direction restores the old trend (2.4.2)
          ENUM_HB_PHASE tb = m_slot[sl].trendBefore;
-         if(tb == HB_PHASE_UPTREND && hOK && close >= sH.price + buf)
+         if(tb == HB_PHASE_UPTREND && hOK && close >= sH.price + buf
+            && (canCross || prevClose < sH.price + buf))
            {
             Fire(tfIdx, layer, HB_EVT_BOS_UP, sH.price, close, tb, t);
+            LogPhase(tfIdx, layer, HB_PHASE_TRANSITION, tb, t);
             m_slot[sl].lastBosTime  = t;
             m_slot[sl].lastBosPrice = sH.price;
             m_slot[sl].phase       = tb;
             m_slot[sl].afterChoch  = false;
             m_slot[sl].barsInPhase = 0;
            }
-         else if(tb == HB_PHASE_DOWNTREND && lOK && close <= sL.price - buf)
+         else if(tb == HB_PHASE_DOWNTREND && lOK && close <= sL.price - buf
+                 && (canCross || prevClose > sL.price - buf))
            {
             Fire(tfIdx, layer, HB_EVT_BOS_DOWN, sL.price, close, tb, t);
+            LogPhase(tfIdx, layer, HB_PHASE_TRANSITION, tb, t);
             m_slot[sl].lastBosTime  = t;
             m_slot[sl].lastBosPrice = sL.price;
             m_slot[sl].phase       = tb;
@@ -482,9 +517,11 @@ private:
       else if(phase == HB_PHASE_RANGE && m_slot[sl].rangeHigh > 0)
         {
          //--- range break: event only; the sequence re-derives later
-         if(close >= m_slot[sl].rangeHigh + buf)
+         if(close >= m_slot[sl].rangeHigh + buf
+            && (canCross || prevClose < m_slot[sl].rangeHigh + buf))
             Fire(tfIdx, layer, HB_EVT_RANGE_BREAK_UP, m_slot[sl].rangeHigh, close, phase, t);
-         else if(close <= m_slot[sl].rangeLow - buf)
+         else if(close <= m_slot[sl].rangeLow - buf
+                 && (canCross || prevClose > m_slot[sl].rangeLow - buf))
             Fire(tfIdx, layer, HB_EVT_RANGE_BREAK_DOWN, m_slot[sl].rangeLow, close, phase, t);
         }
 
@@ -529,9 +566,17 @@ public:
       MqlRates bar[];
       if(!m_data.GetRates(tf, closedShift, 1, bar))
          return;
-      ProcessLayer(tfIdx, HB_LAYER_MAIN, bar[0].close, bar[0].time);
+      double prevClose = 0;
+      bool prevValid = false;
+      MqlRates pb[];
+      if(m_data.GetRates(tf, closedShift + 1, 1, pb))
+        {
+         prevClose = pb[0].close;
+         prevValid = true;
+        }
+      ProcessLayer(tfIdx, HB_LAYER_MAIN, bar[0].close, prevClose, prevValid, bar[0].time);
       if(tfIdx == 0)
-         ProcessLayer(tfIdx, HB_LAYER_MINOR, bar[0].close, bar[0].time);
+         ProcessLayer(tfIdx, HB_LAYER_MINOR, bar[0].close, prevClose, prevValid, bar[0].time);
      }
 
    //--- queries (spec 2.9, served through CHB_StructureEngine) -------

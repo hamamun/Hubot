@@ -42,8 +42,10 @@ private:
    bool m_csvHeaderDone;
    bool m_evCsvLoaded;   // events file rows loaded for de-duplication
 
-   //--- reload scratch ----------------------------------------------
+   //--- reload scratch + restored-event staging (2.11) -------------
    SHB_StructEvent m_pendingEv;
+   SHB_StructEvent m_restEv[HB_TF_COUNT * 2][HB_MAX_STRUCT_EVENTS];
+   int             m_restEvN[HB_TF_COUNT * 2];
 
    int Tfi(const ENUM_TIMEFRAMES tf) const
      {
@@ -138,12 +140,62 @@ private:
       return((int)eff >= (int)minClass);
      }
 
-   //--- flush one restored phase slot (LoadState) --------------------
-   void ApplySlot(const int sl, SHB_PhaseSlot &ps)
+   //--- fold staged file events into the rings: chronological order,
+   //|  duplicates (same time+type+level already rebuilt by warm-up)
+   //|  dropped, then the ring is rebuilt oldest-first (2.11)
+   void MergeRestoredEvents()
      {
-      int tfIdx = sl % HB_TF_COUNT;
-      ENUM_HB_LAYER layer = (sl < HB_TF_COUNT) ? HB_LAYER_MAIN : HB_LAYER_MINOR;
-      m_ph.SetSlotState(tfIdx, layer, ps);
+      for(int sl = 0; sl < HB_TF_COUNT * 2; sl++)
+        {
+         int tfIdx = sl % HB_TF_COUNT;
+         ENUM_HB_LAYER layer = (sl < HB_TF_COUNT) ? HB_LAYER_MAIN : HB_LAYER_MINOR;
+         int total = m_ph.EventCount(tfIdx, layer);
+         int restN = m_restEvN[sl];
+         //--- run even with nothing staged: after a deferred warm-up the
+         //|  ring itself can hold duplicates (file events + replayed ones)
+         if(total == 0 && restN == 0)
+            continue;
+         SHB_StructEvent all[];
+         int cap = total + restN;
+         ArrayResize(all, cap);
+         int n = 0;
+         for(int k = total - 1; k >= 0; k--)          // ring, oldest first
+            if(m_ph.GetEventAt(tfIdx, layer, k, all[n]))
+               n++;
+         for(int j = 0; j < restN; j++)               // file events, oldest first
+            all[n++] = m_restEv[sl][j];
+         m_restEvN[sl] = 0;                           // consumed (idempotent)
+         if(n <= 0)
+            continue;
+         //--- sort ascending by time (insertion sort; n is small)
+         for(int i = 1; i < n; i++)
+           {
+            SHB_StructEvent key = all[i];
+            int j = i - 1;
+            while(j >= 0 && all[j].time > key.time)
+              {
+               all[j + 1] = all[j];
+               j--;
+              }
+            all[j + 1] = key;
+           }
+         //--- rebuild the ring with duplicates removed
+         m_ph.ClearEvents(tfIdx, layer);
+         for(int i = 0; i < n; i++)
+           {
+            bool dup = false;
+            for(int j = 0; j < i; j++)
+               if(all[j].time == all[i].time
+                  && (int)all[j].type == (int)all[i].type
+                  && MathAbs(all[j].level - all[i].level) < 1e-9)
+                 {
+                  dup = true;
+                  break;
+                 }
+            if(!dup)
+               m_ph.AddEventRaw(tfIdx, layer, all[i]);
+           }
+        }
      }
 
 public:
@@ -163,6 +215,8 @@ public:
          m_evCsvWritten[i] = 0;
       m_csvHeaderDone = false;
       m_evCsvLoaded = false;
+      for(int i = 0; i < HB_TF_COUNT * 2; i++)
+         m_restEvN[i] = 0;
       return(true);
      }
 
@@ -228,6 +282,7 @@ public:
       //--- if a restore already ran (deferred-history path), fold the
       //|  warm-up zones into the restored memory by the 80% rule (2.11)
       m_zm.MergeRestoredDuplicates();
+      MergeRestoredEvents();
       uint ms = (uint)(GetTickCount() - t0);
       m_log.Info("WARMUP bars=" + IntegerToString(bars)
                  + " ms=" + IntegerToString((long)ms)
@@ -307,6 +362,8 @@ public:
       c.atQualifiedZone = false;
       c.nearestSupportId = -1;
       c.nearestResistanceId = -1;
+      c.nearestSupportScore = 0;
+      c.nearestResistanceScore = 0;
       c.distToSupport = 0;
       c.distToResistance = 0;
       c.distToSupportLegs = 0;
@@ -435,12 +492,14 @@ public:
       if(m_zm.GetNearestZone(price, +1, 0.0, z))
         {
          c.nearestSupportId = z.id;
+         c.nearestSupportScore = z.score;
          c.distToSupport = price - (z.lower + z.upper) / 2.0;
          c.distToSupportLegs = (med15 > 0) ? c.distToSupport / med15 : 0;
         }
       if(m_zm.GetNearestZone(price, -1, 0.0, z))
         {
          c.nearestResistanceId = z.id;
+         c.nearestResistanceScore = z.score;
          c.distToResistance = (z.lower + z.upper) / 2.0 - price;
          c.distToResistanceLegs = (med15 > 0) ? c.distToResistance / med15 : 0;
         }
@@ -451,6 +510,11 @@ public:
    //| Persistence (M): phase slots, event rings, zones, scorecard.  |
    //| Calibrator keys share the file and are read after a rewind.   |
    //+---------------------------------------------------------------+
+   //+---------------------------------------------------------------+
+   //| Persistence (2.11): zones (memory + scorecard) and structure  |
+   //| events are saved. Swings, legs and PHASES are rebuilt by the |
+   //| warm-up, so no phase keys are written or restored.           |
+   //+---------------------------------------------------------------+
    bool SaveState(const int handle)
      {
       if(handle == INVALID_HANDLE)
@@ -460,31 +524,17 @@ public:
         {
          int tfIdx = sl % HB_TF_COUNT;
          ENUM_HB_LAYER layer = (sl < HB_TF_COUNT) ? HB_LAYER_MAIN : HB_LAYER_MINOR;
-         SHB_PhaseSlot ps;
-         if(!m_ph.GetSlotState(tfIdx, layer, ps))
-            continue;
-         string pre = "phase." + IntegerToString(sl) + ".";
-         FileWriteString(handle, pre + "phase=" + IntegerToString((int)ps.phase) + "\n");
-         FileWriteString(handle, pre + "trendBefore=" + IntegerToString((int)ps.trendBefore) + "\n");
-         FileWriteString(handle, pre + "afterChoch=" + (ps.afterChoch ? "1" : "0") + "\n");
-         FileWriteString(handle, pre + "rangeH=" + DoubleToString(ps.rangeHigh, 10) + "\n");
-         FileWriteString(handle, pre + "rangeL=" + DoubleToString(ps.rangeLow, 10) + "\n");
-         FileWriteString(handle, pre + "seq=" + IntegerToString(ps.seqCount) + "\n");
-         FileWriteString(handle, pre + "prot=" + IntegerToString(ps.protectedSwingId) + "\n");
-         FileWriteString(handle, pre + "bars=" + IntegerToString(ps.barsInPhase) + "\n");
-         FileWriteString(handle, pre + "bosT=" + IntegerToString((long)ps.lastBosTime) + "\n");
-         FileWriteString(handle, pre + "bosP=" + DoubleToString(ps.lastBosPrice, 10) + "\n");
-         FileWriteString(handle, pre + "chochT=" + IntegerToString((long)ps.lastChochTime) + "\n");
-         FileWriteString(handle, pre + "chochP=" + DoubleToString(ps.lastChochPrice, 10) + "\n");
-         //--- events OLDEST first so AddEventRaw rebuilds the ring
          int n = m_ph.EventCount(tfIdx, layer);
-         FileWriteString(handle, pre + "evCount=" + IntegerToString(n) + "\n");
+         FileWriteString(handle, "ev." + IntegerToString(sl) + ".count="
+                                  + IntegerToString(n) + "\n");
+         //--- events OLDEST first so a reload rebuilds the ring in order
          for(int k = n - 1; k >= 0; k--)
            {
             SHB_StructEvent e;
             if(!m_ph.GetEventAt(tfIdx, layer, k, e))
                continue;
-            string ep = pre + "ev." + IntegerToString(n - 1 - k) + ".";
+            string ep = "ev." + IntegerToString(sl) + "."
+                        + IntegerToString(n - 1 - k) + ".";
             FileWriteString(handle, ep + "time=" + IntegerToString((long)e.time) + "\n");
             FileWriteString(handle, ep + "tf=" + IntegerToString((int)e.tf) + "\n");
             FileWriteString(handle, ep + "layer=" + IntegerToString((int)e.layer) + "\n");
@@ -497,16 +547,16 @@ public:
       return(m_zm.SaveState(handle));
      }
 
-   //--- called BEFORE Calibrator.LoadState; StateStore rewinds the
-   //|  file afterwards for the calibrator keys (unknown keys ignored)
+   //--- restore: file events are staged, then folded into the ring by
+   //|  MergeRestoredEvents (chronological, de-duplicated against the
+   //|  warm-up rebuild) - called here and again after a deferred warm-up
    bool LoadState(const int handle, bool &foundFile)
      {
       foundFile = false;
       if(handle == INVALID_HANDLE)
          return(true);
-      int curSlot = -1;
-      SHB_PhaseSlot ps;
-      bool slotOpen = false;
+      for(int i = 0; i < HB_TF_COUNT * 2; i++)
+         m_restEvN[i] = 0;
       while(!FileIsEnding(handle))
         {
          string line = FileReadString(handle);
@@ -522,64 +572,41 @@ public:
             foundFile = true;
             continue;
            }
-         if(StringFind(key, "phase.") != 0)
+         if(StringFind(key, "ev.") != 0)
             continue;   // cal.* and zone.* keys are handled elsewhere
-         //--- phase.<sl>.<field>
+         //--- ev.<sl>.<n>.<field> (ev.<sl>.count is informational)
          int d1 = StringFind(key, ".");
          int d2 = StringFind(key, ".", d1 + 1);
          int sl = (int)StringToInteger(StringSubstr(key, d1 + 1, d2 - d1 - 1));
          string field = StringSubstr(key, d2 + 1);
          if(sl < 0 || sl >= HB_TF_COUNT * 2)
             continue;
-         if(sl != curSlot)
+         if(StringFind(field, ".") < 0)
+            continue;   // "count" line
+         int d3 = StringFind(field, ".");
+         int d4 = StringFind(field, ".", d3 + 1);
+         string f2 = StringSubstr(field, d4 + 1);
+         if(f2 == "time")
            {
-            if(slotOpen)
-               ApplySlot(curSlot, ps);
-            curSlot = sl;
-            m_ph.GetSlotState(sl % HB_TF_COUNT,
-                              (sl < HB_TF_COUNT) ? HB_LAYER_MAIN : HB_LAYER_MINOR, ps);
-            slotOpen = true;
+            m_pendingEv.time = (datetime)StringToInteger(val);
+            m_pendingEv.tf = TfOf(sl % HB_TF_COUNT);
+            m_pendingEv.layer = (sl < HB_TF_COUNT) ? HB_LAYER_MAIN : HB_LAYER_MINOR;
            }
-         if(field == "phase")            ps.phase = (ENUM_HB_PHASE)(int)StringToInteger(val);
-         else if(field == "trendBefore") ps.trendBefore = (ENUM_HB_PHASE)(int)StringToInteger(val);
-         else if(field == "afterChoch")  ps.afterChoch = (StringToInteger(val) != 0);
-         else if(field == "rangeH")      ps.rangeHigh = StringToDouble(val);
-         else if(field == "rangeL")      ps.rangeLow = StringToDouble(val);
-         else if(field == "seq")         ps.seqCount = (int)StringToInteger(val);
-         else if(field == "prot")        ps.protectedSwingId = (int)StringToInteger(val);
-         else if(field == "bars")        ps.barsInPhase = (int)StringToInteger(val);
-         else if(field == "bosT")        ps.lastBosTime = (datetime)StringToInteger(val);
-         else if(field == "bosP")        ps.lastBosPrice = StringToDouble(val);
-         else if(field == "chochT")      ps.lastChochTime = (datetime)StringToInteger(val);
-         else if(field == "chochP")      ps.lastChochPrice = StringToDouble(val);
-         else if(StringFind(field, "ev.") == 0)
+         else if(f2 == "tf")     m_pendingEv.tf = (ENUM_TIMEFRAMES)(int)StringToInteger(val);
+         else if(f2 == "layer")  m_pendingEv.layer = (ENUM_HB_LAYER)(int)StringToInteger(val);
+         else if(f2 == "type")   m_pendingEv.type = (ENUM_HB_EVENT_TYPE)(int)StringToInteger(val);
+         else if(f2 == "level")  m_pendingEv.level = StringToDouble(val);
+         else if(f2 == "close")  m_pendingEv.closePrice = StringToDouble(val);
+         else if(f2 == "phase")
            {
-            //--- phase.<sl>.ev.<n>.<field> - events arrive oldest first
-            int d3 = StringFind(field, ".");
-            int d4 = StringFind(field, ".", d3 + 1);
-            string f2 = StringSubstr(field, d4 + 1);
-            int tfIdx = sl % HB_TF_COUNT;
-            ENUM_HB_LAYER layer = (sl < HB_TF_COUNT) ? HB_LAYER_MAIN : HB_LAYER_MINOR;
-            if(f2 == "time")
+            m_pendingEv.phaseAfter = (ENUM_HB_PHASE)(int)StringToInteger(val);
+            if(m_restEvN[sl] < HB_MAX_STRUCT_EVENTS)
               {
-               m_pendingEv.time = (datetime)StringToInteger(val);
-               m_pendingEv.tf = TfOf(tfIdx);
-               m_pendingEv.layer = layer;
-              }
-            else if(f2 == "tf")     m_pendingEv.tf = (ENUM_TIMEFRAMES)(int)StringToInteger(val);
-            else if(f2 == "layer")  m_pendingEv.layer = (ENUM_HB_LAYER)(int)StringToInteger(val);
-            else if(f2 == "type")   m_pendingEv.type = (ENUM_HB_EVENT_TYPE)(int)StringToInteger(val);
-            else if(f2 == "level")  m_pendingEv.level = StringToDouble(val);
-            else if(f2 == "close")  m_pendingEv.closePrice = StringToDouble(val);
-            else if(f2 == "phase")
-              {
-               m_pendingEv.phaseAfter = (ENUM_HB_PHASE)(int)StringToInteger(val);
-               m_ph.AddEventRaw(tfIdx, layer, m_pendingEv);
+               m_restEv[sl][m_restEvN[sl]] = m_pendingEv;
+               m_restEvN[sl]++;
               }
            }
         }
-      if(slotOpen)
-         ApplySlot(curSlot, ps);
       //--- zones append after the warm-up list, then the 80% dedupe (2.11)
       FileSeek(handle, 0, SEEK_SET);
       bool zoneFound = false;
@@ -587,6 +614,7 @@ public:
       if(zoneFound)
          foundFile = true;
       m_zm.MergeRestoredDuplicates();
+      MergeRestoredEvents();
       return(true);
      }
 
@@ -635,6 +663,21 @@ public:
      {
       if(m_data == NULL || m_prof == NULL)
          return;   // engine not initialised (Init failed path)
+      //--- cheap guard: after the first call, open the file only when a
+      //|  new event actually exists (this runs every M5 cycle)
+      if(m_evCsvLoaded)
+        {
+         bool anyNew = false;
+         for(int sl = 0; sl < HB_TF_COUNT * 2 && !anyNew; sl++)
+           {
+            int tfIdx = sl % HB_TF_COUNT;
+            ENUM_HB_LAYER layer = (sl < HB_TF_COUNT) ? HB_LAYER_MAIN : HB_LAYER_MINOR;
+            if(m_ph.EventCount(tfIdx, layer) > m_evCsvWritten[sl])
+               anyNew = true;
+           }
+         if(!anyNew)
+            return;
+        }
       string path = HB_FILES_DIR + "structure_events_" + HB_SanitizeName(m_prof.Symbol()) + ".csv";
 
       //--- de-dup set of existing rows (populated only on first call)
@@ -685,7 +728,8 @@ public:
          ENUM_HB_LAYER layer = (sl < HB_TF_COUNT) ? HB_LAYER_MAIN : HB_LAYER_MINOR;
          int total = m_ph.EventCount(tfIdx, layer);
          int have = m_evCsvWritten[sl];
-         for(int k = total - 1; k >= have; k--)   // oldest of the new first
+         int freshN = total - have;              // new events sit at k = 0..freshN-1
+         for(int k = freshN - 1; k >= 0; k--)    // oldest of the new first
            {
             SHB_StructEvent e;
             if(!m_ph.GetEventAt(tfIdx, layer, k, e))

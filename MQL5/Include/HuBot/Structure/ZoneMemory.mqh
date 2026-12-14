@@ -257,9 +257,7 @@ private:
       if(cls < 0 || cls > 3)
          return;
       m_stat[cls].n++;
-      if(outcome == "HELD" || outcome == "STRONG_HELD")
-      //--- keep raw counters inside the rate fields' numerators via n:
-      //|  holdRate/strongRate/breakRate are maintained as running rates
+      //--- running rates: holdRate/strongRate/breakRate updated per outcome
       double prevHold = m_stat[cls].holdRate;
       double prevStr  = m_stat[cls].strongRate;
       double prevBrk  = m_stat[cls].breakRate;
@@ -271,9 +269,7 @@ private:
       //--- safety-only downgrade, never an upgrade (D54)
       bool wasDown = m_stat[cls].downgraded;
       if(n >= HB_SCORECARD_MIN_N && m_stat[cls].holdRate < HB_SCORECARD_MIN_HOLD)
-         m_stat[cls].downgraded = true;
-      else if(n >= HB_SCORECARD_MIN_N && m_stat[cls].holdRate >= HB_SCORECARD_MIN_HOLD)
-         m_stat[cls].downgraded = false;   // measured recovery is allowed to undo a downgrade
+         m_stat[cls].downgraded = true;   // latches: never upgraded automatically (D54)
       if(m_stat[cls].downgraded && !wasDown && m_log != NULL)
         {
          m_warned[cls] = true;
@@ -503,10 +499,20 @@ public:
          o.tfMask     |= nz.tfMask;
          if(Tfi(o.tfOrigin) == Tfi(nz.tfOrigin))
            {
-            double w = MathMax(ZoneWidth(o), ZoneWidth(nz));
-            double c = (nz.lower + nz.upper + o.lower + o.upper) / 4.0;
-            o.lower = c - w / 2.0;
-            o.upper = c + w / 2.0;
+            //--- same timeframe: the UNION of both bounds, limited to the
+            //|  maximum width (2.5.3) - keeps touch memory as clusters grow
+            double uLo = MathMin(o.lower, nz.lower);
+            double uHi = MathMax(o.upper, nz.upper);
+            SHB_Params pp = m_lib.Get(m_prof.Class(), o.tfOrigin);
+            double maxW = pp.zoneMaxWidthLegFrac * m_cal.MedLegAmp(Tfi(o.tfOrigin));
+            if(maxW <= 0)
+               maxW = m_cal.MedRange(Tfi(o.tfOrigin)) * pp.zoneMaxWidthLegFrac;
+            if(maxW <= 0 || (uHi - uLo) <= maxW)
+              {
+               o.lower = uLo;
+               o.upper = uHi;
+              }
+            // else: union exceeds the cap - keep the survivor's bounds
            }
          ConcatTouches(o, nz);
          m_zones[hit] = o;
@@ -578,7 +584,7 @@ public:
                          const ENUM_TIMEFRAMES tf)
      {
       double ampRatio = (medLeg > 0) ? (m_reactBest[idx] / medLeg) : 0.0;
-      double refBars = 0.5 * (double)p.reactionWindowBars;
+      double refBars = 0.5 * (double)m_cal.MedLegDur(Tfi(tf));   // half median leg duration (2.6.2)
       double barsToHalf = (m_reactHalf[idx] > 0) ? (double)m_reactHalf[idx] : refBars * 2.0;
       double speedFactor = MathMin(refBars / MathMax(1.0, barsToHalf), 1.5) / 1.5;
       double score = HB_Clamp01(0.7 * HB_Clamp01(ampRatio / 1.5) + 0.3 * speedFactor);
@@ -605,10 +611,42 @@ public:
             if(m_log != NULL)
                m_log.Info("ZONE state id=" + IntegerToString(m_zones[idx].id) + " -> TESTED");
            }
-         else if(m_zones[idx].state == HB_ZONE_WEAKENED && score >= p.reactionMinTested)
+         else if(m_zones[idx].state == HB_ZONE_TESTED)
            {
-            //--- a strong reaction can revive a weakened zone
-            m_zones[idx].state = HB_ZONE_TESTED;
+            //--- fading reactions: TESTED -> WEAKENED (2.5.5): the last two
+            //|  reactions each below 0.7 x the mean of the earlier ones, or
+            //|  4+ touches with the latest below 0.30
+            double sc[8];
+            int ns = 0;
+            int cnt = m_zones[idx].touchCount;
+            int j0 = cnt - 8;
+            if(j0 < 0)
+               j0 = 0;
+            for(int j = j0; j < cnt && ns < 8; j++)
+              {
+               int sl2 = j % 8;
+               if(m_zones[idx].touches[sl2].time == 0 || m_zones[idx].touches[sl2].pending)
+                  continue;
+               sc[ns++] = m_zones[idx].touches[sl2].reactionScore;
+              }
+            bool fade = false;
+            if(ns >= 3)
+              {
+               double earlier = 0;
+               for(int j = 0; j < ns - 2; j++)
+                  earlier += sc[j];
+               earlier /= (double)(ns - 2);
+               if(sc[ns - 1] < 0.7 * earlier && sc[ns - 2] < 0.7 * earlier)
+                  fade = true;
+              }
+            if(ns >= 4 && sc[ns - 1] < 0.30)
+               fade = true;
+            if(fade)
+              {
+               m_zones[idx].state = HB_ZONE_WEAKENED;
+               if(m_log != NULL)
+                  m_log.Info("ZONE state id=" + IntegerToString(m_zones[idx].id) + " -> WEAKENED");
+              }
            }
          //--- flip check: retest from the other side that holds (2.5.5)
          if(m_zones[idx].state == HB_ZONE_BROKEN && m_brkBars[idx] <= p.flipWindowBars
@@ -644,7 +682,9 @@ public:
       m_zones[idx].touches[slot].barsInside = m_touchActive[idx];
       m_zones[idx].touches[slot].penetrationDepth = m_penMax[idx];
       m_zones[idx].touches[slot].swept = m_touchSwept[idx];
-      m_zones[idx].touches[slot].broke = (m_zones[idx].state == HB_ZONE_BROKEN);
+      m_zones[idx].touches[slot].broke = (m_entrySide[idx] > 0)
+                                          ? (cl >= m_zones[idx].upper + buf)
+                                          : (cl <= m_zones[idx].lower - buf);
       m_zones[idx].touches[slot].pending = true;   // reaction not measured yet
 
       //--- penetration statistics for Part 6 (2.6.4)
@@ -666,7 +706,6 @@ public:
          m_reactBars[idx] = p.reactionWindowBars;
          m_reactBest[idx] = 0;
          m_reactHalf[idx] = -1;
-         m_reactSlot[idx] = -1;
         }
       else
         {
@@ -755,8 +794,9 @@ public:
                   pen = MathMax(0.0, m_zones[i].lower - lo);
                if(pen > m_penMax[i])
                   m_penMax[i] = pen;
-               if(m_entrySide[i] > 0 ? (lo < m_zones[i].lower) : (hi > m_zones[i].upper))
-                  m_touchSwept[i] = true;   // wick beyond the NEAR edge and back
+               if(m_entrySide[i] > 0 ? (hi > m_zones[i].upper && cl <= m_zones[i].upper)
+                                     : (lo < m_zones[i].lower && cl >= m_zones[i].lower))
+                  m_touchSwept[i] = true;   // wick beyond the FAR edge, close back (2.6.1)
               }
             else
               {
@@ -833,8 +873,9 @@ public:
               }
            }
 
-         //--- archive rules: asleep and stale (2.5.5) ---------------
-         if(m_zones[i].state != HB_ZONE_BROKEN && near == false)
+         //--- archive rules (2.5.5): low score for long, OR far away and
+         //|  untouched for 3 half-lives (the distance condition is per spec)
+         if(m_zones[i].state != HB_ZONE_BROKEN)
            {
             double barsSinceTouch = (double)((m_now - MathMax(m_zones[i].lastTouchTime,
                                              m_zones[i].createdTime))
@@ -845,7 +886,7 @@ public:
                Archive(i, "score below floor for a half-life");
                continue;
               }
-            if(barsSinceTouch > 3.0 * p.recencyHalfLifeBars)
+            if(near == false && barsSinceTouch > 3.0 * p.recencyHalfLifeBars)
               {
                Archive(i, "far away and untouched for 3 half-lives");
                continue;

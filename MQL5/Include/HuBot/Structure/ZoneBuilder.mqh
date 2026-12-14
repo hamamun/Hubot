@@ -42,6 +42,8 @@ private:
    int    m_lastEvN[HB_TF_COUNT];      // MAIN event count per TF
    int    m_lastDaySeen;               // day-of-year of the newest M30 bar
    double m_roundStep;                 // hysteresis state (2.5.4)
+   double m_rngH[HB_TF_COUNT];         // last built RANGE band (unchanged = skip)
+   double m_rngL[HB_TF_COUNT];
 
    int Tfi(const ENUM_TIMEFRAMES tf) const
      {
@@ -150,8 +152,8 @@ private:
          lo[j + 1] = bl; up[j + 1] = bu; type[j + 1] = bt;
         }
 
-      //--- replace this source, then re-add the current clusters
-      RemoveExactSource(HB_SRC_SWING_CLUSTER, TfBit(tf));
+      //--- re-add the current clusters; the 50% merge absorbs them into
+      //|  the existing zone (same id, touch memory kept) as they grow
       int i = 0;
       while(i < m)
         {
@@ -163,6 +165,12 @@ private:
             j++;
             cLo = MathMin(cLo, lo[j]);
             cHi = MathMax(cHi, up[j]);
+           }
+         if(j == i)
+           {
+            //--- a lone swing is not a cluster (2.5.1: two or more)
+            i++;
+            continue;
            }
          //--- role from member types; BOTH when price reacted both sides
          bool hasH = false, hasL = false;
@@ -416,6 +424,8 @@ private:
      }
 
    //--- RANGE_EDGE: upper and lower boundary of a live RANGE (2.5.1)
+   //|  m_rngH/m_rngL remember the last built band so an unchanged range
+   //|  does not churn the zone (and lose its touch memory) every bar
    void BuildRangeEdges(const int tfIdx, const datetime t)
      {
       if(tfIdx == 0)
@@ -425,6 +435,8 @@ private:
       if(!m_ph.GetInfo(tfIdx, HB_LAYER_MAIN, info) || info.phase != HB_PHASE_RANGE)
         {
          RemoveExactSource(HB_SRC_RANGE_EDGE, TfBit(tf));
+         m_rngH[tfIdx] = -1;
+         m_rngL[tfIdx] = -1;
          return;
         }
       //--- band from the analyzer's stored range (queried via swings)
@@ -440,12 +452,18 @@ private:
         }
       if(mxH <= mnL)
          return;
-      RemoveExactSource(HB_SRC_RANGE_EDGE, TfBit(tf));
       double th = ThinThickness(tfIdx);
+      if(m_rngH[tfIdx] > 0
+         && MathAbs(mxH - m_rngH[tfIdx]) < th / 2.0
+         && MathAbs(mnL - m_rngL[tfIdx]) < th / 2.0)
+         return;   // band unchanged: keep the zones and their touch memory
+      RemoveExactSource(HB_SRC_RANGE_EDGE, TfBit(tf));
       m_zones.AddZone(tf, HB_SRC_RANGE_EDGE, HB_ROLE_RESISTANCE,
                       mxH - th / 2.0, mxH + th / 2.0, t);
       m_zones.AddZone(tf, HB_SRC_RANGE_EDGE, HB_ROLE_SUPPORT,
                       mnL - th / 2.0, mnL + th / 2.0, t);
+      m_rngH[tfIdx] = mxH;
+      m_rngL[tfIdx] = mnL;
      }
 
    //--- ROUND: auto step from the median daily range (2.5.4) --------
@@ -486,25 +504,62 @@ private:
       double price = bar[0].close;
       double reach = HB_ZONE_RELEVANCE_LEGS * m_cal.MedLegAmp(2);
       double th = ThinThickness(2);
-      RemoveExactSource(HB_SRC_ROUND, 4);
       double loLevel = MathFloor((price - reach) / step) * step;
       double hiLevel = MathCeil((price + reach) / step) * step;
+      double want[200];
+      int nWant = 0;
+      double lv = loLevel;
       int guard = 0;
-      for(double lv = loLevel; lv <= hiLevel + 1e-9 && guard < 200; lv += step, guard++)
+      for(; lv <= hiLevel + 1e-9 && guard < 200; lv += step, guard++)
         {
          double v = NormalizeDouble(lv, m_prof.Digits());
          if(MathAbs(v - price) < th)
             continue;   // do not stack a band on top of the current price
-         bool major = (MathAbs(v / (10.0 * step) - MathRound(v / (10.0 * step))) < 1e-9);
-         ENUM_HB_ZONE_ROLE role = (v > price) ? HB_ROLE_RESISTANCE : HB_ROLE_SUPPORT;
-         m_zones.AddZone(PERIOD_M30, HB_SRC_ROUND, role,
-                         v - th / 2.0, v + th / 2.0, t);
-         //--- major levels are kept as their own zones; minor levels
-         //|  inside the same band merge automatically by the 50% rule
-         if(major)
+         if(nWant < 200)
+            want[nWant++] = v;
+        }
+      //--- drop ROUND-only zones whose level fell out of the relevance set
+      for(int i = m_zones.ZoneCount() - 1; i >= 0; i--)
+        {
+         SHB_Zone z;
+         if(!m_zones.GetZoneByIndex(i, z))
+            continue;
+         if(z.sourceMask != HB_SRC_ROUND)
+            continue;
+         double c = (z.lower + z.upper) / 2.0;
+         bool covered = false;
+         for(int j = 0; j < nWant; j++)
+            if(MathAbs(c - want[j]) <= th / 2.0)
+              {
+               covered = true;
+               break;
+              }
+         if(!covered)
+            m_zones.RemoveByIndex(i);
+        }
+      //--- add wanted levels that do not have a ROUND zone yet (ids stable)
+      for(int j = 0; j < nWant; j++)
+        {
+         bool have = false;
+         for(int i = 0; i < m_zones.ZoneCount(); i++)
            {
-            //--- mark by re-adding with the same geometry: confluence grows
+            SHB_Zone z;
+            if(!m_zones.GetZoneByIndex(i, z))
+               continue;
+            if(z.sourceMask != HB_SRC_ROUND)
+               continue;
+            double c = (z.lower + z.upper) / 2.0;
+            if(MathAbs(c - want[j]) <= th / 2.0)
+              {
+               have = true;
+               break;
+              }
            }
+         if(have)
+            continue;
+         ENUM_HB_ZONE_ROLE role = (want[j] > price) ? HB_ROLE_RESISTANCE : HB_ROLE_SUPPORT;
+         m_zones.AddZone(PERIOD_M30, HB_SRC_ROUND, role,
+                         want[j] - th / 2.0, want[j] + th / 2.0, t);
         }
      }
 
@@ -523,13 +578,9 @@ private:
       double gap = MathAbs(r[0].open - r[1].close);
       double p90 = m_cal.GapPercentile(tfIdx, 90.0);
       if(p90 <= 0 || gap < p90 || gap <= 0)
-        {
-         RemoveExactSource(HB_SRC_GAP, TfBit(tf));
-         return;
-        }
+         return;   // no new gap; existing gap levels stay until lifecycle
       double gLo = MathMin(r[0].open, r[1].close);
       double gHi = MathMax(r[0].open, r[1].close);
-      RemoveExactSource(HB_SRC_GAP, TfBit(tf));
       m_zones.AddZone(tf, HB_SRC_GAP, HB_ROLE_BOTH, gLo, gHi, t);
      }
 
@@ -547,6 +598,11 @@ public:
         }
       m_lastDaySeen = -1;
       m_roundStep = 0;
+      for(int i = 0; i < HB_TF_COUNT; i++)
+        {
+         m_rngH[i] = -1;
+         m_rngL[i] = -1;
+        }
       return(m_data != NULL && m_prof != NULL && m_lib != NULL && m_cal != NULL
              && m_log != NULL && m_sw != NULL && m_ph != NULL && m_zones != NULL);
      }
@@ -592,8 +648,10 @@ public:
             m_lastDaySeen = key;
             BuildPrevLevels(tfIdx, t);
             BuildSessions(tfIdx, t);
-            BuildRoundLevels(tfIdx, t);
            }
+         //--- round levels: every M30 close; the step hysteresis (2.5.4)
+         //|  keeps it from flipping, the wanted-set keeps touch memory
+         BuildRoundLevels(tfIdx, t);
         }
 
       //--- 4) range edges while a RANGE is live (M30/M15)
