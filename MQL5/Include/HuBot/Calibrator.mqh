@@ -347,7 +347,7 @@ public:
                  + " atrMed=" + DoubleToString(m_cal[tfIdx].atrMed, m_prof.Digits())
                  + " climaxRange=" + DoubleToString(m_cal[tfIdx].climaxRange, m_prof.Digits())
                  + " spikeRange=" + DoubleToString(m_cal[tfIdx].spikeRange, m_prof.Digits())
-                 + " tickSpread=" + IntegerToString((int)SymbolInfoInteger(m_symbol, SYMBOL_SPREAD))
+                 + " spread=" + IntegerToString((int)SymbolInfoInteger(m_symbol, SYMBOL_SPREAD))
                  + "pts");
 
       m_ready[tfIdx] = true;

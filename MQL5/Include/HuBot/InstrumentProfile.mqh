@@ -58,7 +58,7 @@ private:
       return(false);
      }
 
-   //--- classify: calc mode first, then path and name (I.1) ----------
+   //--- classify: name/path tables first, calc mode for FX (I.1) -----
    ENUM_HB_INSTRUMENT_CLASS Classify(const long calcMode, const string path, const string name)
      {
       string p = path + "/" + name;
@@ -87,10 +87,11 @@ private:
                                 "AUDJPY", "AUDCAD", "AUDCHF", "AUDNZD",
                                 "CADJPY", "CADCHF", "CHFJPY", "NZDJPY", "NZDCAD", "NZDCHF"};
 
-      // 1) calc mode first
+      // 1) name and path tables first - the symbol name decides the class
+      //    before any calc-mode look (a CFD tagged FOREX-mode stays CRYPTO)
       bool isForexCalc = (calcMode == SYMBOL_CALC_MODE_FOREX);   // ENUM_SYMBOL_CALC_MODE member
 
-      // 2) path / name heuristics
+      // 2) calc mode then separates the FX classes
       if(ContainsAny(p, crypto)) return(HB_CLASS_CRYPTO);
       if(ContainsAny(p, metals)) return(HB_CLASS_METAL);
       if(ContainsAny(p, index))  return(HB_CLASS_INDEX);
