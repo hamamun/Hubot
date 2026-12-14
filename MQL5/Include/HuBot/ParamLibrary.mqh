@@ -111,6 +111,96 @@ private:
          p.impulseAmpPct = 90;  p.impulseSpeedPct = 75;
          p.tfWeightScore = 1.0;
         }
+
+      //--- Part 3 table and globals (section 3.8.2) ------------------
+      p.dojiBodyRatio       = 0.10;
+      p.minStoryStrength    = 0.35;
+      p.priorMoveMinLegs    = 0.5;
+      p.maxBarGapPeriods    = 3;
+      p.localMedianWindow   = 20;
+      p.minSweepPenMult     = 2.0;
+      p.maxSweepPenLegs     = 1.0;
+      p.sweepReturnBars     = 2;
+      p.displaceBars        = 2;
+      p.displacementLegFrac = 0.5;
+      p.locFloor            = 0.15;
+      p.locProximityMult    = 1.0;
+      p.climaxEffMin        = 0.60;
+      p.locWtZone           = 0.55;
+      p.locWtPriorMove      = 0.20;
+      p.locWtExhaustion     = 0.15;
+      p.locWtSweep          = 0.10;
+      p.wtRejection         = 0.80;
+      p.wtSweep             = 1.00;
+      p.wtFading            = 0.60;
+      p.wtAbsorption        = 0.70;
+      p.wtEngulfing         = 0.80;
+      p.wtStar              = 0.90;
+      p.wtInsideFakeout     = 0.80;
+      p.wtThreeBar          = 0.70;
+      p.wtTweezer           = 0.60;
+      p.wtClimax            = 0.90;
+      p.wtDisplacement      = 0.90;
+      p.rejWickLo = 0.55;    p.rejWickHi = 0.85;
+      p.rejCloseLo = 0.60;   p.rejCloseHi = 0.95;
+      p.rejBodyMax = 0.35;
+      p.rejRankLo = 0.50;    p.rejRankHi = 0.95;
+      p.rejRangeLo = 0.8;    p.rejRangeHi = 1.5;
+      p.indecBodyMax = 0.30; p.indecWickMin = 0.25; p.indecBodyLo = 0.05;
+      p.momBodyGate = 0.65;  p.momBodyHi = 0.90;
+      p.momCloseGate = 0.80; p.momCloseHi = 1.0;
+      p.momRangeGate = 1.0;  p.momRangeHi = 2.0;
+      p.sweepWickLo = 0.30;  p.sweepWickHi = 0.70;  p.sweepPenHiMult = 1.5;
+      p.fadeSBodyLo = 0.03;  p.fadeSBodyHi = 0.20;
+      p.fadeSWickLo = 0.02;  p.fadeSWickHi = 0.10;
+      p.fadeSProgLo = 0.03;  p.fadeSProgHi = 0.20;
+      p.absTestsLo = 3;      p.absTestsHi = 6;
+      p.absWickTestsLo = 2;  p.absWickTestsHi = 4;
+      p.absProgressHi = 0.15; p.absWickGate = 0.30;
+      p.engPrevBodyMin = 0.30;
+      p.engBodyGate = 0.55;  p.engBodyHi = 0.85;
+      p.engRatioGate = 1.2;  p.engRatioHi = 2.5;
+      p.engCloseLo = 0.70;   p.engCloseHi = 0.95;
+      p.engRangeLo = 0.9;    p.engRangeHi = 1.6;
+      p.starC2BodyMin = 0.55; p.starC2Hi = 0.85;
+      p.starC1BodyMax = 0.30; p.starC1Lo = 0.05;
+      p.starC0BodyMin = 0.50;
+      p.starCloseLo = 0.65;  p.starCloseHi = 0.95;
+      p.fakeWickLo = 0.40;   p.fakeWickHi = 0.80;
+      p.fakeCloseLo = 0.50;  p.fakeCloseHi = 0.90;
+      p.fakePenLoMult = 0.2; p.fakePenHiMult = 1.2;
+      p.tbBodyLo = 0.40;     p.tbBodyHi = 0.80;
+      p.tbCloseLo = 0.65;    p.tbCloseHi = 0.95;
+      p.tbFullGain = 1.0;    p.tbHalfGain = 0.5;
+      p.twTolThickMult = 0.25; p.twTolSpreadMult = 1.5;
+      p.twBodyLo = 0.40;     p.twBodyHi = 0.80;
+      p.twCloseLo = 0.60;    p.twCloseHi = 0.95;
+      p.climaxWickGate = 0.40; p.climaxCloseGate = 0.50;
+      p.climaxRangeLo = 1.8; p.climaxRangeHi = 4.0;
+      p.climaxWickLo = 0.30; p.climaxWickHi = 0.70;
+      p.climaxCloseLo = 0.30; p.climaxCloseHi = 0.80;
+      p.dispNetHi = 1.5;
+      p.dispRangeLo = 1.0;   p.dispRangeHi = 2.0;
+      p.dispBodyLo = 0.65;   p.dispBodyHi = 0.90;
+      p.dispPriorBars = 3;
+      if(tf == PERIOD_M5)
+        {
+         p.priorMoveBars = 12;       p.followWindowBars = 4;
+         p.evidenceLookbackBars = 6; p.fadingLookbackBars = 5;
+         p.absorptionLookback = 8;   p.candleBufferBars = 300;
+        }
+      else if(tf == PERIOD_M15)
+        {
+         p.priorMoveBars = 10;       p.followWindowBars = 3;
+         p.evidenceLookbackBars = 5; p.fadingLookbackBars = 5;
+         p.absorptionLookback = 8;   p.candleBufferBars = 300;
+        }
+      else // M30
+        {
+         p.priorMoveBars = 8;        p.followWindowBars = 3;
+         p.evidenceLookbackBars = 4; p.fadingLookbackBars = 5;
+         p.absorptionLookback = 6;   p.candleBufferBars = 300;
+        }
      }
 
    //--- class modifiers (G.1 class table) ----------------------------
@@ -227,6 +317,23 @@ public:
                     + " impulsePct=" + (p.impulseAmpPct > 0 ? IntegerToString(p.impulseAmpPct) + "/" + IntegerToString(p.impulseSpeedPct) : string("n/a"))
                     + " tfW=" + DoubleToString(p.tfWeightScore, 1)
                     + " sweep=" + IntegerToString(p.sweepLookback));
+         //--- Part 3 line (3.8.2) so candle-reading parameters are visible too
+         m_log.Info("CANDLE " + names[i]
+                    + " priorMoveBars=" + IntegerToString(p.priorMoveBars)
+                    + " followWin=" + IntegerToString(p.followWindowBars)
+                    + " evidLookback=" + IntegerToString(p.evidenceLookbackBars)
+                    + " fadingLook=" + IntegerToString(p.fadingLookbackBars)
+                    + " absorLook=" + IntegerToString(p.absorptionLookback)
+                    + " bufBars=" + IntegerToString(p.candleBufferBars)
+                    + " doji=" + DoubleToString(p.dojiBodyRatio, 2)
+                    + " minStory=" + DoubleToString(p.minStoryStrength, 2)
+                    + " priorMinLegs=" + DoubleToString(p.priorMoveMinLegs, 2)
+                    + " gapPeriods=" + IntegerToString(p.maxBarGapPeriods)
+                    + " locFloor=" + DoubleToString(p.locFloor, 2)
+                    + " sweepPen=" + DoubleToString(p.minSweepPenMult, 1)
+                    + " sweepRet=" + IntegerToString(p.sweepReturnBars)
+                    + " displace=" + IntegerToString(p.displaceBars)
+                    + "/" + DoubleToString(p.displacementLegFrac, 2));
         }
      }
   };
