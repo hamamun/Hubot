@@ -697,6 +697,39 @@ public:
          m_cal.AddPenetration(tfIdx, m_penMax[idx]);
         }
 
+      //--- zone-level penetration stats over its stored touches (D27,
+      //|  2.6.4): median and p75 high - the same percentile the
+      //|  calibrator uses for the timeframe-wide high
+      double pen[8];
+      int np = 0;
+      for(int j = 0; j < 8; j++)
+         if(m_zones[idx].touches[j].time > 0)
+            pen[np++] = m_zones[idx].touches[j].penetrationDepth;
+      if(np > 0)
+        {
+         for(int a = 1; a < np; a++)
+           {
+            double v = pen[a];
+            int b = a - 1;
+            while(b >= 0 && pen[b] > v)
+              {
+               pen[b + 1] = pen[b];
+               b--;
+              }
+            pen[b + 1] = v;
+           }
+         if(np % 2 == 1)
+            m_zones[idx].penetrationMedian = pen[np / 2];
+         else
+            m_zones[idx].penetrationMedian = 0.5 * (pen[np / 2 - 1] + pen[np / 2]);
+         int hiPen = (int)MathCeil(0.75 * (double)np) - 1;
+         if(hiPen < 0)
+            hiPen = 0;
+         if(hiPen > np - 1)
+            hiPen = np - 1;
+         m_zones[idx].penetrationHigh = pen[hiPen];
+        }
+
       //--- exited on the same side it entered = rejection -> measure the
       //|  reaction over the next ReactionWindowBars (no look-ahead)
       bool rejection = (m_entrySide[idx] > 0 && cl < m_zones[idx].lower)
