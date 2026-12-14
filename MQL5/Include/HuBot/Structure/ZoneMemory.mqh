@@ -849,6 +849,17 @@ public:
                m_penMax[i] = 0;
                m_touchSwept[i] = false;
                m_entrySide[i] = (cl >= (m_zones[i].lower + m_zones[i].upper) / 2.0) ? -1 : 1;
+               //--- the start bar belongs to the touch too: its wick beyond
+               //|  the far edge counts toward penetration and sweep (2.6.1)
+               double pen0 = 0;
+               if(m_entrySide[i] > 0)   // entered from below -> far edge is the top
+                  pen0 = MathMax(0.0, hi - m_zones[i].upper);
+               else                     // entered from above -> far edge is the bottom
+                  pen0 = MathMax(0.0, m_zones[i].lower - lo);
+               m_penMax[i] = pen0;
+               if(m_entrySide[i] > 0 ? (hi > m_zones[i].upper && cl <= m_zones[i].upper)
+                                     : (lo < m_zones[i].lower && cl >= m_zones[i].lower))
+                  m_touchSwept[i] = true;
                //--- capture class/source at touch start (D54)
                bool down = false;
                m_pendCls[i] = GetEffectiveClass(m_zones[i], down);
