@@ -87,9 +87,12 @@ public:
       if(n <= 0)
          return(0.0);
       double tmp[HB_IND_RING];
+      // MQL5 ArraySort takes no count argument: park the unused tail at
+      // DBL_MAX so it sorts after the n real values and the median holds
+      ArrayInitialize(tmp, DBL_MAX);
       for(int k = 0; k < n; k++)
          tmp[k] = At(k);
-      ArraySort(tmp, n, 0, SORT_ASCEND);
+      ArraySort(tmp);
       if(n % 2 == 1)
          return(tmp[n / 2]);
       return((tmp[n / 2 - 1] + tmp[n / 2]) * 0.5);

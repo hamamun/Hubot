@@ -50,7 +50,7 @@ public:
          return(true);
       if(cal == NULL)
          return(false);
-      int h = FileOpen(m_path, FILE_WRITE | FILE_TEXT | FILE_ANSI, '\n', CP_ACP);
+      int h = FileOpen(m_path, FILE_WRITE | FILE_TXT | FILE_ANSI, '\n', CP_ACP);
       if(h == INVALID_HANDLE)
         {
          if(m_log != NULL)
@@ -79,7 +79,7 @@ public:
         }
       if(cal == NULL)
          return(false);
-      int h = FileOpen(m_path, FILE_READ | FILE_TEXT | FILE_ANSI, '\n', CP_ACP);
+      int h = FileOpen(m_path, FILE_READ | FILE_TXT | FILE_ANSI, '\n', CP_ACP);
       if(h == INVALID_HANDLE)
         {
          if(m_log != NULL)

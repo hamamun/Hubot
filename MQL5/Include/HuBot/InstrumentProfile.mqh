@@ -31,7 +31,7 @@ private:
    double               m_tickSize;
    double               m_tickValue;
    double               m_point;
-   long                 m_contractSize;
+   double               m_contractSize;   // SYMBOL_TRADE_CONTRACT_SIZE is a DOUBLE property
    double               m_minLot, m_maxLot, m_stepLot;
    long                 m_stopsLevel, m_freezeLevel;
    long                 m_fillModes;
@@ -48,7 +48,7 @@ private:
    long                 m_sessionToGmt;
 
    //--- small helpers -------------------------------------------------
-   bool ContainsAny(const string s, const string arr[])
+   bool ContainsAny(const string s, const string &arr[])
      {
       string up = s;
       StringToUpper(up);
@@ -88,7 +88,7 @@ private:
                                 "CADJPY", "CADCHF", "CHFJPY", "NZDJPY", "NZDCAD", "NZDCHF"};
 
       // 1) calc mode first
-      bool isForexCalc = (calcMode == SYMBOL_TRADE_CALC_MODE_FOREX);
+      bool isForexCalc = (calcMode == SYMBOL_CALC_MODE_FOREX);   // ENUM_SYMBOL_CALC_MODE member
 
       // 2) path / name heuristics
       if(ContainsAny(p, crypto)) return(HB_CLASS_CRYPTO);
@@ -136,7 +136,9 @@ public:
      }
 
    //--- server-time offset (I.2): live from TimeGMT vs TimeTradeServer;
-   //|  fallback: from the symbol's session times (OPEN-3 build detail).
+   //|  session-times fallback stays dormant on this build: MQL5 exposes no
+   //|  GMT session times, and an unresolved offset leaves sessions OFF
+   //|  (safe default - sessions are a feature, never a filter - D5).
    //|  Defined above Init(): MQL5 resolves same-class calls only to
    //|  methods already declared (same reason as LogThreshold/WriteCsvRaw).
    void DetectOffset()
@@ -190,7 +192,7 @@ public:
       m_point        = SymbolInfoDouble(symbol, SYMBOL_POINT);
       m_tickSize     = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_SIZE);
       m_tickValue    = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_VALUE);
-      m_contractSize = SymbolInfoInteger(symbol, SYMBOL_TRADE_CONTRACT_SIZE);
+      m_contractSize = SymbolInfoDouble(symbol, SYMBOL_TRADE_CONTRACT_SIZE);
       m_minLot       = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MIN);
       m_maxLot       = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MAX);
       m_stepLot      = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP);
@@ -198,11 +200,21 @@ public:
       m_freezeLevel  = SymbolInfoInteger(symbol, SYMBOL_TRADE_FREEZE_LEVEL);
       m_fillModes    = SymbolInfoInteger(symbol, SYMBOL_FILLING_MODE);
       m_tradeMode    = (ENUM_SYMBOL_TRADE_MODE)SymbolInfoInteger(symbol, SYMBOL_TRADE_MODE);
-      // session times (I.1): seconds of day; used as the offset fallback (I.2)
-      m_sessionFrom    = SymbolInfoInteger(symbol, SYMBOL_SESSION_FROM);
-      m_sessionTo      = SymbolInfoInteger(symbol, SYMBOL_SESSION_TO);
-      m_sessionFromGmt = SymbolInfoInteger(symbol, SYMBOL_SESSION_FROM_GMT);
-      m_sessionToGmt   = SymbolInfoInteger(symbol, SYMBOL_SESSION_TO_GMT);
+      // session times (I.1): seconds of day of the symbol's first session.
+      // MQL5 has no SYMBOL_SESSION_FROM/TO properties - the session table is
+      // read with SymbolInfoSessionTrade (available since build 290, 2010).
+      // GMT variants stay -1 (MQL5 exposes no GMT session times), so the
+      // session-fallback in DetectOffset stays dormant; live detection runs.
+      datetime sessFrom = 0, sessTo = 0;
+      m_sessionFrom    = -1;
+      m_sessionTo      = -1;
+      if(SymbolInfoSessionTrade(symbol, MONDAY, 0, sessFrom, sessTo))
+        {
+         m_sessionFrom = (long)sessFrom;   // seconds from 00:00, server time
+         m_sessionTo   = (long)sessTo;
+        }
+      m_sessionFromGmt = -1;
+      m_sessionToGmt   = -1;
 
       m_class = Classify(m_calcMode, m_path, m_name);
       if(m_class == HB_CLASS_OTHER)
@@ -215,7 +227,7 @@ public:
                  + " digits=" + IntegerToString(m_digits)
                  + " tickSize=" + DoubleToString(m_tickSize, m_digits)
                  + " tickValue=" + DoubleToString(m_tickValue, 2)
-                 + " contract=" + IntegerToString(m_contractSize)
+                 + " contract=" + DoubleToString(m_contractSize, 0)
                  + " volume min/max/step=" + DoubleToString(m_minLot, 2) + "/"
                  + DoubleToString(m_maxLot, 2) + "/" + DoubleToString(m_stepLot, 2)
                  + " stopsLevel=" + IntegerToString(m_stopsLevel)
@@ -284,7 +296,7 @@ public:
    double                  Point()         const { return(m_point); }
    double                  TickSize()      const { return(m_tickSize); }
    double                  TickValue()     const { return(m_tickValue); }
-   long                    ContractSize()  const { return(m_contractSize); }
+   double                  ContractSize()  const { return(m_contractSize); }
    double                  MinLot()        const { return(m_minLot); }
    double                  MaxLot()        const { return(m_maxLot); }
    double                  StepLot()       const { return(m_stepLot); }
