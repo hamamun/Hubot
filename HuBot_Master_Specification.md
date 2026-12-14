@@ -1,6 +1,6 @@
 # HuBot (Human-like Bot): Master Specification
 
-**Version 0.18 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN | Build: Part 1 BUILT (0.18), Parts 2-10 not built**
+**Version 0.19 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN | Build: Part 1 BUILT (0.18), Part 2 BUILT (0.19), Parts 3-10 not built**
 
 > This document is built gradually. Each new Part is appended in the same format. Always give the AI builder the **whole document** and tell it which Part to build.
 
@@ -607,7 +607,7 @@ On start it restores state and **re-adopts open positions by magic number**, rec
 
 # PART 2: The Multi-Timeframe Map (Swings, Trend Phase, Zones, Zone Memory)
 
-**Status:** defined in v0.5 | **Builds:** `CHB_StructureEngine` and its sub-modules | **Depends on:** Part 1 (`DataManager`, `ParamLibrary`, `Calibrator`, `Logger`, `StateStore`)
+**Status:** BUILT in v0.19 - compiled in MT5 (0 errors / 0 warnings) and runtime-verified (warm-up, Experts log, zones CSV, structure_events CSV) | **Builds:** `CHB_StructureEngine` and its sub-modules | **Depends on:** Part 1 (`DataManager`, `ParamLibrary`, `Calibrator`, `Logger`, `StateStore`)
 
 **Builder rule for this Part:** build only the map. Do **not** build candle reading (Part 3), the reversal state machine (Part 4), indicator scoring (Part 5) or the forecast (Part 6). Part 2 describes the market; it never creates a trade signal and never sends an order. Only the two inputs of section L exist (no other input), and no chart drawings.
 
@@ -991,6 +991,7 @@ struct SHB_MapContext
    int      inZoneId;         // -1 if none
    bool     atQualifiedZone;
    int      nearestSupportId, nearestResistanceId;
+   double   nearestSupportScore, nearestResistanceScore;  // 2.7: returned "with score"
    double   distToSupport, distToResistance;      // price distance
    double   distToSupportLegs, distToResistanceLegs; // in median M15 legs
 };
@@ -1030,7 +1031,7 @@ public:
    SHB_MapContext GetContext(const int direction);        // +1 buy, -1 sell
 
    bool SaveState(const int fileHandle);
-   bool LoadState(const int fileHandle);
+   bool LoadState(const int fileHandle, bool &foundFile); // foundFile = a state file really existed
 };
 ```
 
@@ -1151,9 +1152,10 @@ These files, plus the Experts log, let you compare HuBot's map with your own rea
 
 ## 2.14 Open items for Part 2
 
-- OPEN-7: All Part 2 numbers (percentiles, weights, thresholds) are **baselines**. They will be refined with your screenshots: charts where you mark the swings that matter, the zones you would draw, and the phase you see.
-- OPEN-3 (carried): session mapping details for the `SESSION` source.
-- OPEN-8: Whether `GAP` zones are worth keeping for INDEX/STOCK/ENERGY; decide after testing.
+- OPEN-7: All Part 2 numbers (percentiles, weights, thresholds) are **baselines**. They will be refined with your screenshots: charts where you mark the swings that matter, the zones you would draw, and the phase you see. **v0.19: fine as-is - baselines stand until marked screenshots arrive.**
+- OPEN-3 (carried): session mapping details for the `SESSION` source. **v0.19: fine - SESSION zones build, merge and score at runtime; boundaries follow the terminal's session data.**
+- OPEN-8: Whether `GAP` zones are worth keeping for INDEX/STOCK/ENERGY; decide after testing. **v0.19: still OPEN - needs those instrument classes to be testable.**
+- OPEN-34 (new, v0.19): the round-number creation gate (2.5.4: relevance range around price) can propose more M30 levels than `MaxZones` allows (about 41 for gold at step 10 versus a cap of 30). The cap is respected and the lowest-scored tail rotates; decide after live testing whether to keep only major levels or tighten the creation gate.
 
 ---
 
