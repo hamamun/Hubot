@@ -63,6 +63,54 @@ private:
          p.rsiDivLookback = 30;
          p.calWindow      = 3000;
         }
+
+      //--- Part 2 table (section 2.10.2), per timeframe ---------------
+      p.swingSpreadFloorMult = 5.0;
+      p.breakMinSpreadMult   = 3.0;
+      p.breakLegFrac         = 0.05;
+      p.breakConfirmBars     = 2;
+      p.strongTrendThresh    = 0.70;
+      p.exhaustionThresh     = 0.60;
+      p.rangeMinSwings       = 4;
+      p.zoneThicknessPct     = 60;
+      p.clusterTolFactor     = 1.0;
+      p.zoneMaxWidthLegFrac  = 0.30;
+      p.reactionMinTested    = 0.25;
+      p.strongReaction       = 0.60;
+      p.sweepLookback        = 20;
+      if(tf == PERIOD_M5)
+        {
+         p.pivotLeftMain = 4;    p.pivotRightMain = 3;
+         p.pivotLeftMinor = 2;   p.pivotRightMinor = 2;    // MINOR layer is M5 only
+         p.swingAmpPctMain = 40; p.swingAmpPctMinor = 20;
+         p.minSeparationBars = 5;  p.reactionWindowBars = 12;
+         p.recencyHalfLifeBars = 600; p.flipWindowBars = 60;
+         p.maxZones = 20;  p.warmupBars = 4000;
+         p.impulseAmpPct = 0;  p.impulseSpeedPct = 0;      // impulse-origin is M15/M30 only
+         p.tfWeightScore = 0.4;
+        }
+      else if(tf == PERIOD_M15)
+        {
+         p.pivotLeftMain = 3;    p.pivotRightMain = 3;
+         p.pivotLeftMinor = 0;   p.pivotRightMinor = 0;    // n/a outside M5
+         p.swingAmpPctMain = 40; p.swingAmpPctMinor = 40;
+         p.minSeparationBars = 4;  p.reactionWindowBars = 10;
+         p.recencyHalfLifeBars = 400; p.flipWindowBars = 50;
+         p.maxZones = 30;  p.warmupBars = 2500;
+         p.impulseAmpPct = 90;  p.impulseSpeedPct = 75;
+         p.tfWeightScore = 0.7;
+        }
+      else // M30
+        {
+         p.pivotLeftMain = 3;    p.pivotRightMain = 3;
+         p.pivotLeftMinor = 0;   p.pivotRightMinor = 0;
+         p.swingAmpPctMain = 40; p.swingAmpPctMinor = 40;
+         p.minSeparationBars = 3;  p.reactionWindowBars = 8;
+         p.recencyHalfLifeBars = 400; p.flipWindowBars = 40;
+         p.maxZones = 30;  p.warmupBars = 1500;
+         p.impulseAmpPct = 90;  p.impulseSpeedPct = 75;
+         p.tfWeightScore = 1.0;
+        }
      }
 
    //--- class modifiers (G.1 class table) ----------------------------
@@ -155,6 +203,30 @@ public:
                     + " weekend=" + (p.weekendClosure ? "Y" : "N")
                     + " gapAware=" + (p.gapAware ? "Y" : "N")
                     + (p.conservative ? " CONSERVATIVE" : ""));
+         //--- Part 2 line (2.10.2) so map parameters are visible too
+         m_log.Info("MAP " + names[i]
+                    + " pivotL/R=" + IntegerToString(p.pivotLeftMain) + "/" + IntegerToString(p.pivotRightMain)
+                    + " minorL/R=" + IntegerToString(p.pivotLeftMinor) + "/" + IntegerToString(p.pivotRightMinor)
+                    + " swingAmpPct=" + IntegerToString(p.swingAmpPctMain) + "/" + IntegerToString(p.swingAmpPctMinor)
+                    + " floorMult=" + DoubleToString(p.swingSpreadFloorMult, 1)
+                    + " break=" + DoubleToString(p.breakMinSpreadMult, 1) + "/" + DoubleToString(p.breakLegFrac, 2)
+                    + " confirmBars=" + IntegerToString(p.breakConfirmBars)
+                    + " strong=" + DoubleToString(p.strongTrendThresh, 2)
+                    + " exh=" + DoubleToString(p.exhaustionThresh, 2)
+                    + " rangeMin=" + IntegerToString(p.rangeMinSwings)
+                    + " thickPct=" + IntegerToString(p.zoneThicknessPct)
+                    + " cluster=" + DoubleToString(p.clusterTolFactor, 1)
+                    + " maxW=" + DoubleToString(p.zoneMaxWidthLegFrac, 2)
+                    + " sep=" + IntegerToString(p.minSeparationBars)
+                    + " reactWin=" + IntegerToString(p.reactionWindowBars)
+                    + " reactMin/strong=" + DoubleToString(p.reactionMinTested, 2) + "/" + DoubleToString(p.strongReaction, 2)
+                    + " halfLife=" + IntegerToString(p.recencyHalfLifeBars)
+                    + " flip=" + IntegerToString(p.flipWindowBars)
+                    + " maxZones=" + IntegerToString(p.maxZones)
+                    + " warmup=" + IntegerToString(p.warmupBars)
+                    + " impulsePct=" + (p.impulseAmpPct > 0 ? IntegerToString(p.impulseAmpPct) + "/" + IntegerToString(p.impulseSpeedPct) : string("n/a"))
+                    + " tfW=" + DoubleToString(p.tfWeightScore, 1)
+                    + " sweep=" + IntegerToString(p.sweepLookback));
         }
      }
   };
