@@ -152,7 +152,258 @@ struct SHB_Params
    bool              gapAware;           // INDEX / STOCK / ENERGY
    bool              weekendClosure;     // false for CRYPTO
    bool              conservative;       // OTHER: higher confidence required + warning
+   //--- Part 2 table (section 2.10.2), per timeframe ------------------
+   int               pivotLeftMain;      // 4 on M5, 3 on M15/M30
+   int               pivotRightMain;     // 3
+   int               pivotLeftMinor;     // 2 (M5 only)
+   int               pivotRightMinor;    // 2
+   int               swingAmpPctMain;    // 40
+   int               swingAmpPctMinor;   // 20 (M5 only)
+   double            swingSpreadFloorMult; // 5 x median spread
+   double            breakMinSpreadMult; // 3
+   double            breakLegFrac;       // 0.05
+   int               breakConfirmBars;   // 2
+   double            strongTrendThresh;  // 0.70
+   double            exhaustionThresh;   // 0.60
+   int               rangeMinSwings;     // 4
+   int               zoneThicknessPct;   // 60
+   double            clusterTolFactor;   // 1.0
+   double            zoneMaxWidthLegFrac;// 0.30
+   int               minSeparationBars;  // 5 / 4 / 3
+   int               reactionWindowBars; // 12 / 10 / 8
+   double            reactionMinTested;  // 0.25
+   double            strongReaction;     // 0.60
+   int               recencyHalfLifeBars;// 600 / 400 / 400
+   int               flipWindowBars;     // 60 / 50 / 40
+   int               maxZones;           // 20 / 30 / 30
+   int               warmupBars;         // 4000 / 2500 / 1500
+   int               impulseAmpPct;      // 90 (M15/M30; n/a on M5)
+   int               impulseSpeedPct;    // 75
+   double            tfWeightScore;      // 0.4 / 0.7 / 1.0
+   int               sweepLookback;      // 20
   };
+
+//+------------------------------------------------------------------+
+//| PART 2 (section 2.8): multi-timeframe map enums.                 |
+//+------------------------------------------------------------------+
+enum ENUM_HB_LAYER          { HB_LAYER_MAIN = 0, HB_LAYER_MINOR = 1 };
+enum ENUM_HB_SWING_TYPE     { HB_SWING_HIGH = 1, HB_SWING_LOW = -1 };
+enum ENUM_HB_SWING_STATUS   { HB_SWING_CONFIRMED = 0, HB_SWING_SUPERSEDED = 1 };
+enum ENUM_HB_PHASE          { HB_PHASE_UNDEFINED = 0, HB_PHASE_UPTREND, HB_PHASE_DOWNTREND,
+                              HB_PHASE_RANGE, HB_PHASE_TRANSITION };
+enum ENUM_HB_EVENT_TYPE     { HB_EVT_BOS_UP, HB_EVT_BOS_DOWN, HB_EVT_CHOCH_UP, HB_EVT_CHOCH_DOWN,
+                              HB_EVT_RANGE_BREAK_UP, HB_EVT_RANGE_BREAK_DOWN };
+enum ENUM_HB_ZONE_STATE     { HB_ZONE_FRESH = 0, HB_ZONE_TESTED, HB_ZONE_WEAKENED,
+                              HB_ZONE_BROKEN, HB_ZONE_FLIPPED, HB_ZONE_ARCHIVED };
+enum ENUM_HB_ZONE_ROLE      { HB_ROLE_RESISTANCE = -1, HB_ROLE_BOTH = 0, HB_ROLE_SUPPORT = 1 };
+enum ENUM_HB_ZONE_CLASS     { HB_ZCLASS_WEAK = 0, HB_ZCLASS_NORMAL, HB_ZCLASS_STRONG, HB_ZCLASS_MAJOR };
+enum ENUM_HB_ALIGNMENT      { HB_ALIGN_AGAINST_STRONG = 0, HB_ALIGN_AGAINST, HB_ALIGN_NEUTRAL,
+                              HB_ALIGN_SUPPORTS };
+enum ENUM_HB_REVERSAL_CLASS { HB_RCLASS_WITH_TREND = 0, HB_RCLASS_COUNTER_TREND,
+                              HB_RCLASS_RANGE_FADE, HB_RCLASS_TRANSITION, HB_RCLASS_UNKNOWN };
+
+//--- zone source bit mask (2.5.1) -------------------------------------------
+#define HB_SRC_SWING_CLUSTER   1
+#define HB_SRC_IMPULSE_ORIGIN  2
+#define HB_SRC_PREV_DAY        4
+#define HB_SRC_PREV_WEEK       8
+#define HB_SRC_SESSION         16
+#define HB_SRC_RANGE_EDGE      32
+#define HB_SRC_ROUND           64
+#define HB_SRC_GAP             128
+
+//--- global Part 2 baselines (2.10.2: "global, not per timeframe") ----------
+#define HB_W_REACTION          0.35   // zone score weights
+#define HB_W_TOUCHES           0.15
+#define HB_W_RECENCY           0.15
+#define HB_W_CONFLUENCE        0.20
+#define HB_W_TF                0.15
+#define HB_W_STRENGTH_A        0.4    // trend-strength weights (2.4.3)
+#define HB_W_STRENGTH_B        0.3
+#define HB_W_STRENGTH_C        0.3
+#define HB_W_EXH_1             0.30   // exhaustion weights (2.4.4)
+#define HB_W_EXH_2             0.25
+#define HB_W_EXH_3             0.25
+#define HB_W_EXH_4             0.20
+#define HB_ZCLASS_CUT_NORMAL   35     // score class cut-offs (2.6.3)
+#define HB_ZCLASS_CUT_STRONG   60
+#define HB_ZCLASS_CUT_MAJOR    80
+#define HB_ZONE_RELEVANCE_LEGS 6      // active scoring radius, median M30 legs
+#define HB_ARCHIVE_FLOOR_SCORE 10
+#define HB_ROUND_STEP_DIVISOR  4
+#define HB_MAX_ARCHIVED_ZONES  200
+#define HB_SCORECARD_MIN_N     30     // Location Scorecard (D54)
+#define HB_SCORECARD_MIN_HOLD  0.45
+//--- source priors for a FRESH zone's Reaction component (2.10.2)
+#define HB_PRIOR_IMPULSE       0.50
+#define HB_PRIOR_PREV_WEEK     0.60
+#define HB_PRIOR_PREV_DAY      0.50
+#define HB_PRIOR_SWING         0.40
+#define HB_PRIOR_RANGE_EDGE    0.40
+#define HB_PRIOR_SESSION       0.35
+#define HB_PRIOR_GAP           0.35
+#define HB_PRIOR_ROUND         0.30
+//--- hard list caps (2.11: pre-allocated and capped) ------------------------
+#define HB_MAX_SWINGS_MAIN     800    // per (tf, layer) accepted swings
+#define HB_MAX_SWINGS_MINOR    1000   // M5 minor layer
+#define HB_MAX_LEGS            800    // per (tf, layer)
+#define HB_MAX_STRUCT_EVENTS   300    // per (tf, layer) ring
+#define HB_MAX_ZONES_TOTAL     80     // M30 30 + M15 30 + M5 20 (2.5.5)
+#define HB_WARMUP_MIN_BARS     500    // sanity floor for the replay window
+
+//+------------------------------------------------------------------+
+//| PART 2 (section 2.8): data structures - exact per spec.          |
+//+------------------------------------------------------------------+
+struct SHB_Swing
+  {
+   int      id;
+   ENUM_TIMEFRAMES tf;
+   ENUM_HB_LAYER   layer;
+   ENUM_HB_SWING_TYPE   type;
+   ENUM_HB_SWING_STATUS status;
+   datetime time;             // time of the pivot bar
+   datetime confirmedTime;    // when R bars after it had closed
+   double   price;            // high for HIGH, low for LOW
+   double   bodyEdge;         // max(open,close) for HIGH, min(open,close) for LOW
+   double   amplitudeFromPrev;
+   int      barsFromPrev;
+   bool     swept;
+   bool     sweptByClose;
+   datetime sweptTime;
+  };
+
+struct SHB_Leg
+  {
+   int      startSwingId, endSwingId;
+   int      direction;        // +1 up, -1 down
+   double   amplitude;
+   int      bars;
+   double   speed;            // amplitude / bars
+   double   efficiency;       // 0..1
+   bool     isImpulse;
+  };
+
+struct SHB_StructEvent
+  {
+   datetime time;
+   ENUM_TIMEFRAMES tf;
+   ENUM_HB_LAYER   layer;
+   ENUM_HB_EVENT_TYPE type;
+   double   level;            // the broken level
+   double   closePrice;
+   ENUM_HB_PHASE phaseAfter;
+  };
+
+struct SHB_PhaseInfo
+  {
+   ENUM_HB_PHASE phase;
+   double   strength;         // 0..1
+   double   exhaustion;       // 0..1
+   bool     isStrong, isExhausted;
+   int      seqCount;
+   int      protectedSwingId;
+   datetime lastBosTime, lastChochTime;
+   double   lastBosPrice, lastChochPrice;
+   int      phaseAgeBars;
+  };
+
+struct SHB_ZoneTouch
+  {
+   datetime time;
+   int      barsInside;
+   double   penetrationDepth;
+   bool     swept, broke, pending;
+   double   reactionAmp;      // price distance
+   double   reactionScore;    // 0..1
+  };
+
+struct SHB_Zone
+  {
+   int      id;
+   ENUM_TIMEFRAMES tfOrigin;
+   int      tfMask;           // bit per timeframe (M5, M15, M30)
+   int      sourceMask;       // HB_SRC_* bits
+   ENUM_HB_ZONE_ROLE  role;
+   double   lower, upper;
+   ENUM_HB_ZONE_STATE state;
+   datetime createdTime, lastTouchTime;
+   SHB_ZoneTouch touches[8]; // last 8 touches
+   int      touchCount;       // total ever
+   double   reactionMean;
+   double   penetrationMedian;
+   double   penetrationHigh;  // high percentile
+   int      confluence;
+   double   score;            // 0..100
+   ENUM_HB_ZONE_CLASS scoreClass;
+   bool     flipped;
+  };
+
+struct SHB_LocationStat
+  {
+   ENUM_HB_ZONE_CLASS cls;
+   int    n;                 // finalized touches recorded
+   double holdRate, strongRate, breakRate;
+   bool   downgraded;        // zones of this class are currently treated one class lower
+  };
+
+struct SHB_MapContext
+  {
+   ENUM_HB_PHASE phase[3];    // index 0 = M30, 1 = M15, 2 = M5
+   double   strength[3];
+   bool     exhausted[3];
+   ENUM_HB_ALIGNMENT      alignment;       // for the requested direction
+   ENUM_HB_REVERSAL_CLASS reversalClass;
+   int      inZoneId;         // -1 if none
+   bool     atQualifiedZone;
+   int      nearestSupportId, nearestResistanceId;
+   double   distToSupport, distToResistance;      // price distance
+   double   distToSupportLegs, distToResistanceLegs; // in median M15 legs
+  };
+
+//+------------------------------------------------------------------+
+//| Shared pure helpers (2.3.2): the ONLY raw-pivot definition in the|
+//| code, used by both the Calibrator's raw-leg scan and the live    |
+//| SwingDetector so warm-up and live can never disagree (test 2).   |
+//| Arrays are series-indexed (0 = newest bar) and must contain ONLY |
+//| closed bars (callers pass shift>=1 windows), so the R bars to    |
+//| the right of 's' are always closed once s >= R.                  |
+//| Strict on the left, >= on the right: on equal prices the EARLIER |
+//| bar wins, exactly as the spec requires.                          |
+//+------------------------------------------------------------------+
+bool HB_IsRawPivotHigh(const double &high[], const int s, const int L, const int R)
+  {
+   int size = ArraySize(high);
+   if(s < R || s + L >= size)
+      return(false);
+   for(int k = 1; k <= L; k++)
+      if(!(high[s] > high[s + k]))
+         return(false);
+   for(int k = 1; k <= R; k++)
+      if(!(high[s] >= high[s - k]))
+         return(false);
+   return(true);
+  }
+
+bool HB_IsRawPivotLow(const double &low[], const int s, const int L, const int R)
+  {
+   int size = ArraySize(low);
+   if(s < R || s + L >= size)
+      return(false);
+   for(int k = 1; k <= L; k++)
+      if(!(low[s] < low[s + k]))
+         return(false);
+   for(int k = 1; k <= R; k++)
+      if(!(low[s] <= low[s - k]))
+         return(false);
+   return(true);
+  }
+
+double HB_Clamp01(const double x)
+  {
+   if(x < 0.0) return(0.0);
+   if(x > 1.0) return(1.0);
+   return(x);
+  }
 
 //+------------------------------------------------------------------+
 //| Calibrated values per timeframe (T: measured from the symbol).   |
@@ -174,6 +425,14 @@ struct SHB_CalValues
    double            spikeRank;          // threshold rank after clamp/smooth (lib 0.995)
    int               calWindowUsed;      // bars actually used for the measurements
    int               sampleCount;        // closed bars measured
+   //--- Part 2 additions (section 2.10.1) --------------------------
+   double            medLegAmp;          // median raw-leg amplitude (MAIN layer)
+   double            medLegDur;          // median raw-leg duration, bars
+   double            medLegSpeed;        // median raw-leg speed (amp / bars)
+   double            zoneThickRef;       // ZoneThicknessPct percentile of pivot wick lengths
+   double            medDailyRange;      // median daily range, closed M30 bars (M30 slot)
+   double            penFallback;        // p75 pivot-wick overshoot: penetration stand-in
+                                         // until real touches exist (2.10.1)
   };
 
 #endif // HUBOT_CONFIG_MQH

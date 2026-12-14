@@ -57,6 +57,21 @@ public:
         }
       return((double)ans / (double)m_n);
      }
+   //--- progressive sample (Part 2 penetration, 2.10.1): keep the most
+   //|  recent 500 samples, always sorted so Percentile() stays valid
+   void Add(const double v)
+     {
+      if(m_n >= 500)
+        {
+         for(int i = 1; i < m_n; i++)
+            m_v[i - 1] = m_v[i];
+         m_n--;
+        }
+      ArrayResize(m_v, m_n + 1);
+      m_v[m_n] = v;
+      m_n++;
+      ArraySort(m_v);
+     }
   };
 
 //+------------------------------------------------------------------+
@@ -80,6 +95,15 @@ private:
    CHB_Distribution *m_atr[HB_TF_COUNT];
    CHB_Distribution *m_spread[HB_TF_COUNT];
    CHB_Distribution *m_vol[HB_TF_COUNT];
+
+   //--- Part 2 distributions (2.10.1) --------------------------------
+   CHB_Distribution *m_legAmp[HB_TF_COUNT];    // raw-leg amplitude (MAIN layer)
+   CHB_Distribution *m_legDur[HB_TF_COUNT];     // raw-leg duration, bars
+   CHB_Distribution *m_legSpeed[HB_TF_COUNT];   // raw-leg speed, amp/bars
+   CHB_Distribution *m_wickLen[HB_TF_COUNT];    // pivot-candle zone-side wick lengths
+   CHB_Distribution *m_gap[HB_TF_COUNT];        // opening gaps (GAP source classes)
+   CHB_Distribution *m_dayRange[HB_TF_COUNT];   // per-day ranges (M30 slot used)
+   CHB_Distribution *m_penetration[HB_TF_COUNT]; // progressive, filled by ZoneMemory
 
    SHB_CalValues m_cal[HB_TF_COUNT];
    bool          m_ready[HB_TF_COUNT];
@@ -127,6 +151,9 @@ public:
          m_rng[t] = NULL; m_body[t] = NULL; m_wick[t] = NULL;
          m_bodyRatio[t] = NULL; m_wickRatio[t] = NULL;
          m_atr[t] = NULL; m_spread[t] = NULL; m_vol[t] = NULL;
+         m_legAmp[t] = NULL; m_legDur[t] = NULL; m_legSpeed[t] = NULL;
+         m_wickLen[t] = NULL; m_gap[t] = NULL; m_dayRange[t] = NULL;
+         m_penetration[t] = NULL;
          m_ready[t] = false;
         }
      }
@@ -150,7 +177,14 @@ public:
          if(m_wickRatio[t] == NULL) m_wickRatio[t] = new CHB_Distribution();
          if(m_atr[t] == NULL)    m_atr[t]    = new CHB_Distribution();
          if(m_spread[t] == NULL) m_spread[t] = new CHB_Distribution();
-         if(m_vol[t] == NULL)    m_vol[t]    = new CHB_Distribution();
+         if(m_vol[t]    == NULL)    m_vol[t]    = new CHB_Distribution();
+         if(m_legAmp[t] == NULL)    m_legAmp[t] = new CHB_Distribution();
+         if(m_legDur[t] == NULL)    m_legDur[t] = new CHB_Distribution();
+         if(m_legSpeed[t] == NULL)  m_legSpeed[t] = new CHB_Distribution();
+         if(m_wickLen[t] == NULL)   m_wickLen[t] = new CHB_Distribution();
+         if(m_gap[t] == NULL)       m_gap[t]    = new CHB_Distribution();
+         if(m_dayRange[t] == NULL)  m_dayRange[t] = new CHB_Distribution();
+         if(m_penetration[t] == NULL) m_penetration[t] = new CHB_Distribution();
          m_ready[t] = false;
         }
       return(true);
@@ -168,6 +202,13 @@ public:
          if(m_atr[t]    != NULL) { delete m_atr[t];    m_atr[t]    = NULL; }
          if(m_spread[t] != NULL) { delete m_spread[t]; m_spread[t] = NULL; }
          if(m_vol[t]    != NULL) { delete m_vol[t];    m_vol[t]    = NULL; }
+         if(m_legAmp[t] != NULL) { delete m_legAmp[t]; m_legAmp[t] = NULL; }
+         if(m_legDur[t] != NULL) { delete m_legDur[t]; m_legDur[t] = NULL; }
+         if(m_legSpeed[t] != NULL) { delete m_legSpeed[t]; m_legSpeed[t] = NULL; }
+         if(m_wickLen[t] != NULL) { delete m_wickLen[t]; m_wickLen[t] = NULL; }
+         if(m_gap[t] != NULL)     { delete m_gap[t];    m_gap[t]    = NULL; }
+         if(m_dayRange[t] != NULL){ delete m_dayRange[t]; m_dayRange[t] = NULL; }
+         if(m_penetration[t] != NULL) { delete m_penetration[t]; m_penetration[t] = NULL; }
         }
      }
 
@@ -354,6 +395,206 @@ public:
       return(true);
      }
 
+private:
+   //+---------------------------------------------------------------+
+   //| Part 2 statistics (2.10.1): raw-leg distribution, pivot wicks, |
+   //| median daily range, opening gaps. The raw-pivot rule is the   |
+   //| shared HB_IsRawPivot* helper - identical to the live detector |
+   //| (acceptance test 2: warm-up and live can never disagree).     |
+   //+---------------------------------------------------------------+
+   void BuildPart2Stats(const int tfIdx, const int windowBars, const SHB_Params &p)
+     {
+      ENUM_TIMEFRAMES tf = m_data.Tf(tfIdx);
+      //--- fetch the window plus a left margin so the oldest pivot has its L bars
+      int extra = (int)MathMax(p.pivotLeftMain, p.pivotRightMain) + 5;
+      long avail = m_data.AvailableBars(tf) - 1;
+      int cnt = (int)MathMin(windowBars + extra, avail);
+      if(cnt < 50)
+         return;
+      MqlRates r[];
+      ArraySetAsSeries(r, true);
+      if(!m_data.GetRates(tf, 1, cnt, r))
+        {
+         m_log.Warn("Calibrator: Part 2 stats skipped on " + EnumToString(tf) + " (rates unavailable)");
+         return;
+        }
+      int size = ArraySize(r);
+      double hi[], lo[];
+      ArrayResize(hi, size);
+      ArrayResize(lo, size);
+      for(int i = 0; i < size; i++)
+        {
+         hi[i] = r[i].high;
+         lo[i] = r[i].low;
+        }
+
+      //--- alternating raw-pivot chain (2.3.3 without the amplitude filter:
+      //|  the amplitude filter is built FROM this chain, not applied to it)
+      int L = p.pivotLeftMain, R = p.pivotRightMain;
+      int    cType[], cBar[];
+      double cPrice[], cWick[];
+      int chain = 0;
+      for(int s = size - 1 - L; s >= R + 1; s--)
+        {
+         bool isH = HB_IsRawPivotHigh(hi, s, L, R);
+         bool isL = HB_IsRawPivotLow(lo, s, L, R);
+         if(!isH && !isL)
+            continue;
+         int typ;
+         if(isH && isL)
+            typ = (chain > 0 && cType[chain - 1] == HB_SWING_HIGH) ? HB_SWING_LOW : HB_SWING_HIGH;
+         else
+            typ = isH ? HB_SWING_HIGH : HB_SWING_LOW;
+         double px   = (typ == HB_SWING_HIGH) ? hi[s] : lo[s];
+         double o = r[s].open, c = r[s].close;
+         double wick = (typ == HB_SWING_HIGH) ? (hi[s] - MathMax(o, c)) : (MathMin(o, c) - lo[s]);
+         if(chain == 0)
+           {
+            ArrayResize(cType, 1); ArrayResize(cBar, 1);
+            ArrayResize(cPrice, 1); ArrayResize(cWick, 1);
+            cType[0] = typ; cBar[0] = s; cPrice[0] = px; cWick[0] = wick;
+            chain = 1;
+            continue;
+           }
+         if(typ == cType[chain - 1])
+           {
+            //--- same type: keep the more extreme; earliest wins on ties
+            bool more = (typ == HB_SWING_HIGH) ? (px > cPrice[chain - 1]) : (px < cPrice[chain - 1]);
+            if(more)
+              {
+               cPrice[chain - 1] = px;
+               cBar[chain - 1]   = s;
+               cWick[chain - 1]  = wick;
+              }
+            continue;
+           }
+         ArrayResize(cType, chain + 1); ArrayResize(cBar, chain + 1);
+         ArrayResize(cPrice, chain + 1); ArrayResize(cWick, chain + 1);
+         cType[chain] = typ; cBar[chain] = s; cPrice[chain] = px; cWick[chain] = wick;
+         chain++;
+        }
+
+      //--- legs from consecutive chain entries -------------------------
+      if(chain >= 2)
+        {
+         double amp[], dur[], spd[];
+         ArrayResize(amp, chain - 1);
+         ArrayResize(dur, chain - 1);
+         ArrayResize(spd, chain - 1);
+         int k = 0;
+         for(int i = 1; i < chain; i++)
+           {
+            amp[k] = MathAbs(cPrice[i] - cPrice[i - 1]);
+            int bars = MathAbs(cBar[i] - cBar[i - 1]);
+            dur[k] = (double)bars;
+            if(bars > 0)
+               spd[k] = amp[k] / (double)bars;
+            else
+               spd[k] = 0.0;
+            k++;
+           }
+         m_legAmp[tfIdx].Set(amp, k);
+         m_legDur[tfIdx].Set(dur, k);
+         m_legSpeed[tfIdx].Set(spd, k);
+        }
+      //--- pivot-candle wick lengths (zone thickness reference) --------
+      if(chain >= 1)
+        {
+         double wks[];
+         ArrayResize(wks, chain);
+         for(int i = 0; i < chain; i++)
+            wks[i] = cWick[i];
+         m_wickLen[tfIdx].Set(wks, chain);
+        }
+
+      //--- measured values with documented fallbacks -------------------
+      if(m_legAmp[tfIdx].Size() > 0)
+         m_cal[tfIdx].medLegAmp = m_legAmp[tfIdx].Median();
+      else
+         m_cal[tfIdx].medLegAmp = m_cal[tfIdx].medRange;   // no legs yet: candle-range scale
+      if(m_legDur[tfIdx].Size() > 0)
+         m_cal[tfIdx].medLegDur = m_legDur[tfIdx].Median();
+      else
+         m_cal[tfIdx].medLegDur = 10.0;
+      if(m_legSpeed[tfIdx].Size() > 0)
+         m_cal[tfIdx].medLegSpeed = m_legSpeed[tfIdx].Median();
+      else
+         m_cal[tfIdx].medLegSpeed = m_cal[tfIdx].medRange / MathMax(1.0, m_cal[tfIdx].medLegDur);
+      if(m_wickLen[tfIdx].Size() > 0)
+        {
+         m_cal[tfIdx].zoneThickRef = m_wickLen[tfIdx].Percentile((double)p.zoneThicknessPct);
+         m_cal[tfIdx].penFallback   = m_wickLen[tfIdx].Percentile(75.0);
+        }
+      else
+        {
+         m_cal[tfIdx].zoneThickRef = m_cal[tfIdx].medWick;
+         m_cal[tfIdx].penFallback   = m_cal[tfIdx].medWick;
+        }
+
+      //--- median daily range from closed M30 bars (2.5.4, M30 only) --
+      if(tfIdx == 2)
+        {
+         int buckets = 0;
+         datetime curDay = 0;
+         double dHi = 0, dLo = 0;
+         bool haveDay = false;
+         bool firstBucket = true;
+         for(int i = size - 1; i >= 0; i--)   // chronological: old -> new
+           {
+            MqlDateTime dt;
+            TimeToStruct(r[i].time, dt);
+            datetime day = r[i].time - (datetime)(dt.hour * 3600 + dt.min * 60 + dt.sec);
+            if(!haveDay || day != curDay)
+              {
+               if(haveDay && !firstBucket)
+                 {
+                  m_dayRange[2].Add(dHi - dLo);
+                  buckets++;
+                 }
+               firstBucket = false;   // the oldest bucket may be cut by the window
+               curDay = day;
+               dHi = r[i].high;
+               dLo = r[i].low;
+               haveDay = true;
+              }
+            else
+              {
+               dHi = MathMax(dHi, r[i].high);
+               dLo = MathMin(dLo, r[i].low);
+              }
+           }
+         // the newest bucket (current server day) is incomplete and never pushed
+         m_cal[2].medDailyRange = (buckets >= 2) ? m_dayRange[2].Median() : 0.0;
+        }
+
+      //--- opening gaps (GAP source: INDEX / STOCK / ENERGY only) -----
+      if(p.gapAware && size > 10)
+        {
+         double gaps[];
+         ArrayResize(gaps, size - 1);
+         int g = 0;
+         for(int i = 0; i < size - 1; i++)
+           {
+            gaps[g] = MathAbs(r[i].open - r[i + 1].close);
+            g++;
+           }
+         m_gap[tfIdx].Set(gaps, g);
+        }
+
+      //--- one INFO line per TF: instruments differ visibly here (test 16)
+      if(m_log != NULL)
+         m_log.Info("PART2 " + EnumToString(tf)
+                    + " legAmp=" + DoubleToString(m_cal[tfIdx].medLegAmp, m_prof.Digits())
+                    + " legDur=" + DoubleToString(m_cal[tfIdx].medLegDur, 1)
+                    + " legSpeed=" + DoubleToString(m_cal[tfIdx].medLegSpeed, 4)
+                    + " thickRef=" + DoubleToString(m_cal[tfIdx].zoneThickRef, m_prof.Digits())
+                    + " penFb=" + DoubleToString(m_cal[tfIdx].penFallback, m_prof.Digits())
+                    + (tfIdx == 2 ? " dailyRange=" + DoubleToString(m_cal[tfIdx].medDailyRange, m_prof.Digits()) : "")
+                    + " legs=" + IntegerToString(m_legAmp[tfIdx].Size())
+                    + " wicks=" + IntegerToString(m_wickLen[tfIdx].Size()));
+     }
+
+public:
    //--- calibrate all three TFs ---------------------------------------
    bool CalibrateAll(const bool initial, const string reason)
      {
@@ -361,6 +602,10 @@ public:
       for(int t = 0; t < HB_TF_COUNT; t++)
          if(!CalibrateTF(t, initial, reason))
             ok = false;
+      //--- Part 2 statistics (2.10.1): run after the measured values exist
+      for(int t = 0; t < HB_TF_COUNT; t++)
+         if(m_ready[t])
+            BuildPart2Stats(t, m_cal[t].calWindowUsed, m_lib.Get(m_cls, m_data.Tf(t)));
       if(ok)
         {
          m_lastCalib = TimeCurrent();
@@ -385,6 +630,36 @@ public:
    double SpikeRank(const int t)  const { return(m_ready[t] ? m_cal[t].spikeRank : 0.995); }
    int    WindowUsed(const int t) const { return(m_ready[t] ? m_cal[t].calWindowUsed : 0); }
    int    SampleCount(const int t)const { return(m_ready[t] ? m_cal[t].sampleCount : 0); }
+
+   //--- Part 2 getters (2.10.1) ---------------------------------------
+   double MedLegAmp(const int t)   const { return(m_ready[t] ? m_cal[t].medLegAmp : 0.0); }
+   double MedLegDur(const int t)   const { return(m_ready[t] ? m_cal[t].medLegDur : 0.0); }
+   double MedLegSpeed(const int t) const { return(m_ready[t] ? m_cal[t].medLegSpeed : 0.0); }
+   double ZoneThickRef(const int t)const { return(m_ready[t] ? m_cal[t].zoneThickRef : 0.0); }
+   double PenFallback(const int t) const { return(m_ready[t] ? m_cal[t].penFallback : 0.0); }
+   double MedDailyRange()          const { return(m_ready[2] ? m_cal[2].medDailyRange : 0.0); }
+   //--- SwingMinAmplitude input: percentile p of the raw-leg amplitudes
+   double LegAmpPercentile(const int t, const double p) const
+     { return(t >= 0 && t < HB_TF_COUNT && m_legAmp[t] != NULL ? m_legAmp[t].Percentile(p) : 0.0); }
+   double GapPercentile(const int t, const double p) const
+     { return(t >= 0 && t < HB_TF_COUNT && m_gap[t] != NULL ? m_gap[t].Percentile(p) : 0.0); }
+   double LegSpeedPercentile(const int t, const double p) const
+     { return(t >= 0 && t < HB_TF_COUNT && m_legSpeed[t] != NULL ? m_legSpeed[t].Percentile(p) : 0.0); }
+   //--- zone penetration: real touches first (progressive), wick p75 until enough
+   void AddPenetration(const int t, const double depth)
+     { if(t >= 0 && t < HB_TF_COUNT && m_penetration[t] != NULL) m_penetration[t].Add(depth); }
+   double PenetrationHigh(const int t) const
+     {
+      if(t >= 0 && t < HB_TF_COUNT && m_penetration[t] != NULL && m_penetration[t].Size() >= 10)
+         return(m_penetration[t].Percentile(75.0));
+      return(PenFallback(t));
+     }
+   double PenetrationMedian(const int t) const
+     {
+      if(t >= 0 && t < HB_TF_COUNT && m_penetration[t] != NULL && m_penetration[t].Size() >= 10)
+         return(m_penetration[t].Median());
+      return(PenFallback(t));
+     }
 
    double RankRange(const int t, const double v)   const
      { return(t >= 0 && t < HB_TF_COUNT && m_rng[t] != NULL ? m_rng[t].Rank(v) : 0.0); }
@@ -429,6 +704,12 @@ public:
          FileWriteString(handle, pre + "spikeRank=" + DoubleToString(m_cal[t].spikeRank, 4) + "\n");
          FileWriteString(handle, pre + "window=" + IntegerToString(m_cal[t].calWindowUsed) + "\n");
          FileWriteString(handle, pre + "samples=" + IntegerToString(m_cal[t].sampleCount) + "\n");
+         FileWriteString(handle, pre + "medLegAmp=" + DoubleToString(m_cal[t].medLegAmp, 10) + "\n");
+         FileWriteString(handle, pre + "medLegDur=" + DoubleToString(m_cal[t].medLegDur, 10) + "\n");
+         FileWriteString(handle, pre + "medLegSpeed=" + DoubleToString(m_cal[t].medLegSpeed, 10) + "\n");
+         FileWriteString(handle, pre + "zoneThickRef=" + DoubleToString(m_cal[t].zoneThickRef, 10) + "\n");
+         FileWriteString(handle, pre + "medDailyRange=" + DoubleToString(m_cal[t].medDailyRange, 10) + "\n");
+         FileWriteString(handle, pre + "penFallback=" + DoubleToString(m_cal[t].penFallback, 10) + "\n");
          FileWriteString(handle, pre + "ready=" + (m_ready[t] ? "1" : "0") + "\n");
         }
       FileFlush(handle);
@@ -469,6 +750,12 @@ public:
             else if(key == pre + "spikeRank")   m_cal[t].spikeRank = StringToDouble(val);
             else if(key == pre + "window")      m_cal[t].calWindowUsed = (int)StringToInteger(val);
             else if(key == pre + "samples")     m_cal[t].sampleCount = (int)StringToInteger(val);
+            else if(key == pre + "medLegAmp")   m_cal[t].medLegAmp = StringToDouble(val);
+            else if(key == pre + "medLegDur")   m_cal[t].medLegDur = StringToDouble(val);
+            else if(key == pre + "medLegSpeed") m_cal[t].medLegSpeed = StringToDouble(val);
+            else if(key == pre + "zoneThickRef")m_cal[t].zoneThickRef = StringToDouble(val);
+            else if(key == pre + "medDailyRange") m_cal[t].medDailyRange = StringToDouble(val);
+            else if(key == pre + "penFallback") m_cal[t].penFallback = StringToDouble(val);
             else if(key == pre + "ready")       m_ready[t] = (StringToInteger(val) != 0);
            }
         }

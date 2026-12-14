@@ -13,6 +13,7 @@
 #include <HuBot\Config.mqh>
 #include <HuBot\Logger.mqh>
 #include <HuBot\Calibrator.mqh>
+#include <HuBot\StructureEngine.mqh>
 
 //+------------------------------------------------------------------+
 //| CHB_StateStore                                                    |
@@ -43,8 +44,9 @@ public:
    bool Enabled() const { return(m_enabled); }
    string Path() const { return(m_path); }
 
-   //--- write the whole snapshot (Part 1: calibration values)
-   bool Save(CHB_Calibrator *cal)
+   //--- write the whole snapshot (Part 1: calibration values,
+   //|  Part 2: phase/events/zones/scorecard)
+   bool Save(CHB_Calibrator *cal, CHB_StructureEngine *engine = NULL)
      {
       if(!m_enabled)
          return(true);
@@ -60,6 +62,8 @@ public:
         }
       FileWriteString(h, "version=1\n");
       bool ok = cal.SaveState(h);
+      if(engine != NULL)
+         ok = engine.SaveState(h) && ok;
       FileClose(h);
       if(m_log != NULL && ok)
          m_log.Debug("StateStore: saved " + m_path);
@@ -68,7 +72,9 @@ public:
 
    //--- restore a snapshot; a missing file is a normal first run.
    //|  foundFile = true only when a file really existed and was read.
-   bool Load(CHB_Calibrator *cal, bool &foundFile)
+   //|  Engine keys are read first, then the file rewinds for the
+   //|  calibrator (each side ignores the other's keys).
+   bool Load(CHB_Calibrator *cal, bool &foundFile, CHB_StructureEngine *engine = NULL)
      {
       foundFile = false;
       if(!m_enabled)
@@ -86,10 +92,14 @@ public:
             m_log.Info("StateStore: no state file yet (" + m_path + ") - first run");
          return(true);
         }
+      bool engFound = false;
+      if(engine != NULL)
+         engine.LoadState(h, engFound);
+      FileSeek(h, 0, SEEK_SET);
       bool innerFound = false;
       bool ok = cal.LoadState(h, innerFound);
       FileClose(h);
-      foundFile = innerFound;
+      foundFile = (engFound || innerFound);
       if(m_log != NULL && foundFile)
          m_log.Info("StateStore: restored " + m_path);
       return(ok);

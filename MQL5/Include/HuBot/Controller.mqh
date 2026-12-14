@@ -14,6 +14,7 @@
 #include <HuBot\ParamLibrary.mqh>
 #include <HuBot\DataManager.mqh>
 #include <HuBot\Calibrator.mqh>
+#include <HuBot\StructureEngine.mqh>
 #include <HuBot\StateStore.mqh>
 #include <HuBot\Confirmations\ConfAggregator.mqh>
 
@@ -34,7 +35,9 @@ private:
    CHB_DataManager         m_data;
    CHB_Calibrator          m_cal;
    CHB_ConfAggregator      m_conf;
+   CHB_StructureEngine     m_struct;
    CHB_StateStore          m_state;
+   bool                    m_warmed;   // D30 warm-up finished
 
    //--- run state
    long               m_magic;
@@ -95,7 +98,7 @@ private:
 
    void SaveState()
      {
-      m_state.Save(&m_cal);
+      m_state.Save(&m_cal, &m_struct);
       m_lastStateSave = TimeCurrent();
      }
 
@@ -119,6 +122,11 @@ private:
             return;
            }
          m_data.PrimeBars();
+         if(!m_warmed)
+           {
+            m_struct.WarmUp();
+            m_warmed = true;
+           }
          SaveState();
          m_log.Info("Calibration complete - decision cycle active");
         }
@@ -179,7 +187,14 @@ private:
       else
          m_log.Debug("VALUES " + m_conf.Describe());
 
-      //--- step 2  : market structure engine          -> Part 2
+      //--- step 2: market structure engine (Part 2) - call order M30, M15, M5 (F.2)
+      if(m30New) m_struct.OnNewBar(PERIOD_M30);
+      if(m15New) m_struct.OnNewBar(PERIOD_M15);
+      m_struct.OnNewBar(PERIOD_M5);
+      //--- verification output (2.12): zones CSV on M30 close, events as they fire
+      if(m30New) m_struct.WriteZonesCsv();
+      m_struct.AppendNewEventsCsv();
+
       //--- step 3  : zone detection                   -> Part 3
       //--- step 4  : candidate generation             -> Part 4
       //--- step 5  : confirmation aggregation + score -> Part 5
@@ -204,6 +219,7 @@ public:
       m_lastStateSave = 0;
       m_lastHistoryLog = 0;
       m_lastCalibAttempt = 0;
+      m_warmed           = false;
      }
 
    //+---------------------------------------------------------------+
@@ -313,6 +329,23 @@ public:
          m_log.Warn("Waiting for at least " + IntegerToString(HB_MIN_HISTORY_BARS)
                     + " synchronized bars on M5, M15 and M30 - HuBot will wait and log, not crash");
 
+      //--- 7.5 market structure engine (Part 2): always init, warm-up (D30)
+      //|  only when history is ready - replay and live share this code
+      if(!m_struct.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_log))
+        {
+         m_log.Error("Structure engine initialization failed");
+         m_cal.Deinit();
+         m_data.Deinit();
+         m_log.Close();
+         return(false);
+        }
+      m_warmed = false;
+      if(m_historyReady)
+        {
+         m_struct.WarmUp();
+         m_warmed = true;
+        }
+
       //--- 8. init the 7 confirmations
       if(!m_conf.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_log))
         {
@@ -336,7 +369,7 @@ public:
       //--- 10. restore state (M); tester skips inside StateStore
       m_state.Init(_Symbol, m_magic, &m_log);
       bool found = false;
-      m_state.Load(&m_cal, found);
+      m_state.Load(&m_cal, found, &m_struct);
       m_foundState = found;
       if(m_historyReady)
          SaveState();   // keep the on-disk snapshot fresh so re-attach restores (test 12)
@@ -382,7 +415,10 @@ public:
          m_lastCalibAttempt = TimeCurrent();
          m_log.Info("Daily recalibration due");
          if(m_cal.CalibrateAll(false, "daily-schedule"))
+           {
+            m_struct.LogScorecard();   // daily Location Scorecard (D54 / test 22)
             SaveState();
+           }
          else
             m_log.Warn("Daily recalibration incomplete - retrying in "
                        + IntegerToString(HB_CALIB_RETRY_SECS) + "s");
@@ -393,8 +429,9 @@ public:
 
    //--- OnTester: the criterion formula is built in Part 10 (J row);
    //|  E.1 requires the forward to exist from the start
-   double OnTester() const
+   double OnTester()
      {
+      m_struct.LogScorecard();   // end-of-run scorecard (test 22)
       return(0.0);
      }
 
@@ -410,6 +447,7 @@ public:
    void OnDeinit(const int reason)
      {
       SaveState();
+      m_struct.WriteZonesCsv();   // final zones snapshot (2.12)
       m_conf.Deinit();
       m_data.Deinit();
       m_cal.Deinit();
@@ -428,6 +466,7 @@ public:
    CHB_DataManager       *Data()                 { return(&m_data); }
    CHB_Calibrator        *Cal()                  { return(&m_cal); }
    CHB_ConfAggregator    *Conf()                 { return(&m_conf); }
+   CHB_StructureEngine   *Structure()             { return(&m_struct); }
   };
 
 #endif // HUBOT_CONTROLLER_MQH
