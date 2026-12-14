@@ -181,6 +181,127 @@ struct SHB_Params
    int               impulseSpeedPct;    // 75
    double            tfWeightScore;      // 0.4 / 0.7 / 1.0
    int               sweepLookback;      // 20
+   //--- Part 3 table (section 3.8.2), per timeframe ------------------
+   int               priorMoveBars;       // 12 / 10 / 8
+   int               followWindowBars;    // 4 / 3 / 3
+   int               evidenceLookbackBars;// 6 / 5 / 4
+   int               fadingLookbackBars;  // 5 / 5 / 5
+   int               absorptionLookback;  // 8 / 8 / 6
+   int               candleBufferBars;    // 300 / 300 / 300
+   //--- Part 3 globals (3.8.2: same on every timeframe) -------------
+   double            dojiBodyRatio;       // 0.10
+   double            minStoryStrength;    // 0.35
+   double            priorMoveMinLegs;    // 0.5
+   int               maxBarGapPeriods;    // 3
+   int               localMedianWindow;   // 20
+   double            minSweepPenMult;     // 2.0 x median spread
+   double            maxSweepPenLegs;     // 1.0 x median leg
+   int               sweepReturnBars;     // 2
+   int               displaceBars;        // 2
+   double            displacementLegFrac; // 0.5 (gate and norm low bound)
+   double            locFloor;            // 0.15
+   double            locProximityMult;    // 1.0 x ZoneThicknessRef
+   double            climaxEffMin;        // 0.60 leg efficiency for CLIMAX
+   //--- Part 3 location weights (3.5.2) -----------------------------
+   double            locWtZone;           // 0.55
+   double            locWtPriorMove;      // 0.20
+   double            locWtExhaustion;     // 0.15
+   double            locWtSweep;          // 0.10
+   //--- Part 3 type weights (3.5.1) ---------------------------------
+   double            wtRejection;         // 0.80
+   double            wtSweep;             // 1.00
+   double            wtFading;            // 0.60
+   double            wtAbsorption;        // 0.70
+   double            wtEngulfing;         // 0.80
+   double            wtStar;              // 0.90
+   double            wtInsideFakeout;     // 0.80
+   double            wtThreeBar;          // 0.70
+   double            wtTweezer;           // 0.60
+   double            wtClimax;            // 0.90
+   double            wtDisplacement;      // 0.90
+   //--- 3.3 single-candle bounds (gates reuse the norm low bound) ---
+   double            rejWickLo;           // 0.55 (gate + norm)
+   double            rejWickHi;           // 0.85
+   double            rejCloseLo;          // 0.60 (gate + norm)
+   double            rejCloseHi;          // 0.95
+   double            rejBodyMax;          // 0.35
+   double            rejRankLo;           // 0.50 (gate + norm)
+   double            rejRankHi;           // 0.95
+   double            rejRangeLo;          // 0.8
+   double            rejRangeHi;          // 1.5
+   double            indecBodyMax;        // 0.30 (gate + norm high)
+   double            indecWickMin;        // 0.25
+   double            indecBodyLo;         // 0.05
+   double            momBodyGate;         // 0.65 (gate + norm low)
+   double            momBodyHi;           // 0.90
+   double            momCloseGate;        // 0.80 (gate + norm low)
+   double            momCloseHi;          // 1.0
+   double            momRangeGate;        // 1.0 (gate + norm low)
+   double            momRangeHi;          // 2.0
+   //--- 3.4.2 story bounds ------------------------------------------
+   double            sweepWickLo;         // 0.30
+   double            sweepWickHi;         // 0.70
+   double            sweepPenHiMult;      // 1.5 x ZoneThicknessRef
+   double            fadeSBodyLo;         // 0.03
+   double            fadeSBodyHi;         // 0.20
+   double            fadeSWickLo;         // 0.02
+   double            fadeSWickHi;         // 0.10
+   double            fadeSProgLo;         // 0.03
+   double            fadeSProgHi;         // 0.20
+   double            absTestsLo;          // 3
+   double            absTestsHi;          // 6
+   double            absWickTestsLo;      // 2
+   double            absWickTestsHi;      // 4
+   double            absProgressHi;       // 0.15
+   double            absWickGate;         // 0.30
+   double            engPrevBodyMin;      // 0.30
+   double            engBodyGate;         // 0.55 (gate + norm low)
+   double            engBodyHi;           // 0.85
+   double            engRatioGate;        // 1.2 (gate + norm low)
+   double            engRatioHi;          // 2.5
+   double            engCloseLo;          // 0.70
+   double            engCloseHi;          // 0.95
+   double            engRangeLo;          // 0.9
+   double            engRangeHi;          // 1.6
+   double            starC2BodyMin;       // 0.55 (gate + norm low)
+   double            starC2Hi;            // 0.85
+   double            starC1BodyMax;       // 0.30 (gate + norm high)
+   double            starC1Lo;            // 0.05
+   double            starC0BodyMin;       // 0.50
+   double            starCloseLo;         // 0.65
+   double            starCloseHi;         // 0.95
+   double            fakeWickLo;          // 0.40
+   double            fakeWickHi;          // 0.80
+   double            fakeCloseLo;         // 0.50
+   double            fakeCloseHi;         // 0.90
+   double            fakePenLoMult;       // 0.2 x ZoneThicknessRef
+   double            fakePenHiMult;       // 1.2 x ZoneThicknessRef
+   double            tbBodyLo;            // 0.40
+   double            tbBodyHi;            // 0.80
+   double            tbCloseLo;           // 0.65
+   double            tbCloseHi;           // 0.95
+   double            tbFullGain;          // 1.0 (C0 close beyond C2 high)
+   double            tbHalfGain;          // 0.5
+   double            twTolThickMult;      // 0.25 x ZoneThicknessRef
+   double            twTolSpreadMult;     // 1.5 x median spread
+   double            twBodyLo;            // 0.40
+   double            twBodyHi;            // 0.80
+   double            twCloseLo;           // 0.60
+   double            twCloseHi;           // 0.95
+   double            climaxWickGate;      // 0.40
+   double            climaxCloseGate;     // 0.50
+   double            climaxRangeLo;       // 1.8
+   double            climaxRangeHi;       // 4.0
+   double            climaxWickLo;        // 0.30
+   double            climaxWickHi;        // 0.70
+   double            climaxCloseLo;       // 0.30
+   double            climaxCloseHi;       // 0.80
+   double            dispNetHi;           // 1.5 (low = displacementLegFrac)
+   double            dispRangeLo;         // 1.0
+   double            dispRangeHi;         // 2.0
+   double            dispBodyLo;          // 0.65
+   double            dispBodyHi;          // 0.90
+   int               dispPriorBars;       // 3
   };
 
 //+------------------------------------------------------------------+
@@ -435,5 +556,149 @@ struct SHB_CalValues
    double            penFallback;        // p75 pivot-wick overshoot: penetration stand-in
                                          // until real touches exist (2.10.1)
   };
+
+//--- Part 3: candle language - traits, stories, evidence (3.6) --------------
+#define HB_CANDLE_RING     512       // candle/read ring capacity per TF (param clamps to it)
+
+//+------------------------------------------------------------------+
+//| norm(x, a, b) = clamp01((x - a) / (b - a)) - sections 3.3/3.4.2  |
+//+------------------------------------------------------------------+
+double HB_Norm(const double x, const double a, const double b)
+  {
+   if(b <= a)
+      return(x >= b ? 1.0 : 0.0);
+   double v = (x - a) / (b - a);
+   if(v < 0.0) v = 0.0;
+   if(v > 1.0) v = 1.0;
+   return(v);
+  }
+
+//--- HB_Clamp01 already exists above (Part 1 helper)
+
+string HB_StoryTypeName(const ENUM_HB_STORY_TYPE tp)
+  {
+   switch(tp)
+     {
+      case HB_ST_REJECTION:      return("REJECTION");
+      case HB_ST_SWEEP:          return("SWEEP");
+      case HB_ST_FADING:         return("FADING");
+      case HB_ST_ABSORPTION:     return("ABSORPTION");
+      case HB_ST_ENGULFING:      return("ENGULFING");
+      case HB_ST_STAR:           return("STAR");
+      case HB_ST_INSIDE_FAKEOUT: return("INSIDE_FAKEOUT");
+      case HB_ST_THREE_BAR:      return("THREE_BAR");
+      case HB_ST_TWEEZER:        return("TWEEZER");
+      case HB_ST_CLIMAX:         return("CLIMAX");
+      case HB_ST_DISPLACEMENT:   return("DISPLACEMENT");
+     }
+   return("UNKNOWN");
+  }
+
+//--- one queued row of candles_<symbol>.csv (3.11) ------------------
+#define HB_CANDLE_EV_KIND_CREATED   0
+#define HB_CANDLE_EV_KIND_RESOLVED  1
+#define HB_CANDLE_EV_KIND_EVIDENCE  2
+
+struct SHB_CandleCsvEvent
+  {
+   int      kind;             // HB_CANDLE_EV_KIND_*
+   datetime time;
+   int      tfIdx;
+   //--- story columns (CREATED / RESOLVED)
+   int      type;
+   int      direction;
+   double   strength;
+   double   trigger, invalidation;
+   int      levelKind;
+   double   levelPrice;
+   double   priorMoveLegs;
+   int      followStatus;
+   double   followStrength;
+   //--- evidence columns (EVIDENCE)
+   double   evRaw, evLoc, evCtx;
+   double   evZoneTerm, evPriorTerm, evExhTerm, evSweepTerm;
+   string   reasons;
+  };
+
+#define HB_CT_DOJI        1
+#define HB_CT_REJECT_UP   2
+#define HB_CT_REJECT_DOWN 4
+#define HB_CT_INDECISION  8
+#define HB_CT_MOMENTUM_UP 16
+#define HB_CT_MOMENTUM_DN 32
+#define HB_CT_CLIMAX      64
+#define HB_CT_SPIKE       128
+
+enum ENUM_HB_STORY_TYPE   { HB_ST_REJECTION = 0, HB_ST_SWEEP, HB_ST_FADING, HB_ST_ABSORPTION,
+                            HB_ST_ENGULFING, HB_ST_STAR, HB_ST_INSIDE_FAKEOUT, HB_ST_THREE_BAR,
+                            HB_ST_TWEEZER, HB_ST_CLIMAX, HB_ST_DISPLACEMENT };
+enum ENUM_HB_STORY_FAMILY { HB_FAM_PIN = 0, HB_FAM_BARPATTERN, HB_FAM_LIQUIDITY, HB_FAM_MOMENTUM };
+enum ENUM_HB_FOLLOW_STATUS{ HB_FOLLOW_PENDING = 0, HB_FOLLOW_CONFIRMED, HB_FOLLOW_FAILED, HB_FOLLOW_EXPIRED };
+enum ENUM_HB_LEVEL_KIND   { HB_LVL_NONE = 0, HB_LVL_SWING, HB_LVL_ZONE_EDGE, HB_LVL_PREV_DAY, HB_LVL_PREV_WEEK };
+
+//--- story family mapping (3.4.3) - shared by detectors, tracker, evidence
+ENUM_HB_STORY_FAMILY HB_StoryFamily(const ENUM_HB_STORY_TYPE tp)
+  {
+   if(tp == HB_ST_REJECTION || tp == HB_ST_TWEEZER)
+      return(HB_FAM_PIN);
+   if(tp == HB_ST_ENGULFING || tp == HB_ST_STAR || tp == HB_ST_INSIDE_FAKEOUT || tp == HB_ST_THREE_BAR)
+      return(HB_FAM_BARPATTERN);
+   if(tp == HB_ST_SWEEP || tp == HB_ST_ABSORPTION)
+      return(HB_FAM_LIQUIDITY);
+   return(HB_FAM_MOMENTUM);   // FADING, CLIMAX, DISPLACEMENT
+  }
+
+struct SHB_Candle
+{
+   datetime time;  ENUM_TIMEFRAMES tf;
+   double   open, high, low, close;
+   long     tickVolume;  int spread;
+   int      direction;                        // +1 / -1 / 0
+   double   range, body, upperWick, lowerWick;
+   double   bodyRatio, upperWickRatio, lowerWickRatio, closePos;
+   double   rangeRank, bodyRank, wickRank;    // 0..1 percentile ranks (symbol's own history)
+   double   rangeRel, bodyRel, gapRel, overlapPrev, volRel, spreadRel;
+   bool     closeBeyondPrevHigh, closeBeyondPrevLow;
+   bool     isClimax, isSpike;
+};
+
+struct SHB_CandleRead
+{
+   int      traits;                           // HB_CT_* bit mask
+   double   rejectUp, rejectDown, indecision, momentumUp, momentumDown;   // strengths 0..1
+};
+
+struct SHB_Story
+{
+   int      id;
+   ENUM_TIMEFRAMES tf;
+   ENUM_HB_STORY_TYPE   type;
+   ENUM_HB_STORY_FAMILY family;
+   int      direction;                        // +1 bullish evidence, -1 bearish evidence
+   datetime firstBarTime, completionTime;
+   int      barsSpan;
+   double   strength;                         // raw, 0..1
+   double   triggerPrice, invalidationPrice;
+   double   levelPrice;  ENUM_HB_LEVEL_KIND levelKind;  int levelRefId;
+   double   priorMoveLegs;
+   bool     isClimax, isSpike;
+   ENUM_HB_FOLLOW_STATUS followStatus;
+   datetime followTime;
+   double   followStrength;
+};
+
+struct SHB_Evidence
+{
+   int      direction;
+   ENUM_TIMEFRAMES tf;
+   double   rawStrength, locationWeight, contextualStrength;
+   double   zoneTerm, priorMoveTerm, exhaustionTerm, sweepLevelTerm;
+   int      storyCount, strongestStoryId;
+   ENUM_HB_STORY_TYPE strongestType;
+   int      familyMask;                       // bit per ENUM_HB_STORY_FAMILY
+   bool     followConfirmed;
+   int      zoneId;                           // -1 if none
+   string   reasons;
+};
 
 #endif // HUBOT_CONFIG_MQH
