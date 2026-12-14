@@ -449,20 +449,17 @@ public:
         }
 
       //--- merge against existing active zones (overlap >= 50% of the narrower)
-      int guard = 0;
-      while(guard++ < HB_MAX_ZONES_TOTAL)
+      int hit = -1;
+      for(int i = 0; i < m_zoneN; i++)
         {
-         int hit = -1;
-         for(int i = 0; i < m_zoneN; i++)
+         if(OverlapShare(nz, m_zones[i]) >= 0.5)
            {
-            if(OverlapShare(nz, m_zones[i]) >= 0.5)
-              {
-               hit = i;
-               break;
-              }
-           }
-         if(hit < 0)
+            hit = i;
             break;
+           }
+        }
+      if(hit >= 0)
+        {
          //--- survivor: higher origin TF; same TF -> lower id (2.5.3)
          bool newSurvives = (Tfi(nz.tfOrigin) > Tfi(m_zones[hit].tfOrigin))
                             || (nz.tfOrigin == m_zones[hit].tfOrigin && nz.id < m_zones[hit].id);
@@ -493,7 +490,9 @@ public:
                           + " tfMask=" + IntegerToString(m_zones[hit].tfMask));
             return(m_zones[hit].id);
            }
-         //--- the old zone survives: absorb nz into it and keep checking
+         //--- the old zone survives: absorb nz into it and return - one
+         //|  zone in, one zone out (2.5.3); the old walk fell through
+         //|  here, re-scanned the same zone and created a duplicate
          SHB_Zone o = m_zones[hit];
          o.sourceMask |= nz.sourceMask;
          o.tfMask     |= nz.tfMask;
@@ -518,7 +517,11 @@ public:
          m_zones[hit] = o;
          RecomputeConfluence(m_zones[hit]);
          RefreshScore(hit);
-         nz = m_zones[hit];   // continue the merge walk with the surviving geometry
+         if(m_log != NULL)
+            m_log.Info("ZONE merged into id=" + IntegerToString(m_zones[hit].id)
+                       + " sources=" + IntegerToString(m_zones[hit].sourceMask)
+                       + " tfMask=" + IntegerToString(m_zones[hit].tfMask));
+         return(m_zones[hit].id);
         }
 
       //--- enforce the per-TF active cap (2.5.5): evict lowest score
@@ -574,7 +577,7 @@ public:
                     + " [" + DoubleToString(nz.lower, m_prof.Digits())
                     + ".." + DoubleToString(nz.upper, m_prof.Digits()) + "]"
                     + " src=" + IntegerToString(nz.sourceMask)
-                    + " score=" + DoubleToString(nz.score, 1)
+                    + " score=" + DoubleToString(m_zones[idx].score, 1)
                     + " " + TimeToString(createdTime, TIME_DATE | TIME_SECONDS));
       return(nz.id);
      }
