@@ -199,7 +199,7 @@ private:
                  {
                   bestCnt = cnt;
                   bestA = a;
-                  bestB = b;
+                  bestB = a + cnt - 1;   // last member of the densest window (b is scoped to the inner loop)
                  }
               }
             cLower = lo[bestA];

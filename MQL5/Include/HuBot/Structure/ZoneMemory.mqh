@@ -88,14 +88,14 @@ private:
    double SourcePrior(const int sourceMask) const
      {
       double best = HB_PRIOR_ROUND;
-      if(sourceMask & HB_SRC_IMPULSE_ORIGIN) best = MathMax(best, HB_PRIOR_IMPULSE);
-      if(sourceMask & HB_SRC_PREV_WEEK)      best = MathMax(best, HB_PRIOR_PREV_WEEK);
-      if(sourceMask & HB_SRC_PREV_DAY)       best = MathMax(best, HB_PRIOR_PREV_DAY);
-      if(sourceMask & HB_SRC_SWING_CLUSTER)  best = MathMax(best, HB_PRIOR_SWING);
-      if(sourceMask & HB_SRC_RANGE_EDGE)     best = MathMax(best, HB_PRIOR_RANGE_EDGE);
-      if(sourceMask & HB_SRC_SESSION)        best = MathMax(best, HB_PRIOR_SESSION);
-      if(sourceMask & HB_SRC_GAP)            best = MathMax(best, HB_PRIOR_GAP);
-      if(sourceMask & HB_SRC_ROUND)          best = MathMax(best, HB_PRIOR_ROUND);
+      if((sourceMask & HB_SRC_IMPULSE_ORIGIN) != 0) best = MathMax(best, HB_PRIOR_IMPULSE);
+      if((sourceMask & HB_SRC_PREV_WEEK) != 0)      best = MathMax(best, HB_PRIOR_PREV_WEEK);
+      if((sourceMask & HB_SRC_PREV_DAY) != 0)       best = MathMax(best, HB_PRIOR_PREV_DAY);
+      if((sourceMask & HB_SRC_SWING_CLUSTER) != 0)  best = MathMax(best, HB_PRIOR_SWING);
+      if((sourceMask & HB_SRC_RANGE_EDGE) != 0)     best = MathMax(best, HB_PRIOR_RANGE_EDGE);
+      if((sourceMask & HB_SRC_SESSION) != 0)        best = MathMax(best, HB_PRIOR_SESSION);
+      if((sourceMask & HB_SRC_GAP) != 0)            best = MathMax(best, HB_PRIOR_GAP);
+      if((sourceMask & HB_SRC_ROUND) != 0)          best = MathMax(best, HB_PRIOR_ROUND);
       return(best);
      }
 
@@ -182,7 +182,7 @@ private:
       if(z.state == HB_ZONE_WEAKENED)
          touches *= 0.5;   // many weak touches are a warning, not a strength
 
-      double lastEvent = z.lastTouchTime > 0 ? z.lastTouchTime : z.createdTime;
+      datetime lastEvent = z.lastTouchTime > 0 ? z.lastTouchTime : z.createdTime;
       double barsSince = (double)((m_now - lastEvent)
                                   / MathMax(1, PeriodSeconds(z.tfOrigin)));
       double recency = MathPow(0.5, barsSince / (double)MathMax(1, p.recencyHalfLifeBars));
