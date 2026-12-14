@@ -507,29 +507,30 @@ private:
          m_wickLen[tfIdx].Set(wks, chain);
         }
 
-      //--- measured values with documented fallbacks -------------------
-      if(m_legAmp[tfIdx].Size() > 0)
-         m_cal[tfIdx].medLegAmp = m_legAmp[tfIdx].Median();
-      else
-         m_cal[tfIdx].medLegAmp = m_cal[tfIdx].medRange;   // no legs yet: candle-range scale
-      if(m_legDur[tfIdx].Size() > 0)
-         m_cal[tfIdx].medLegDur = m_legDur[tfIdx].Median();
-      else
-         m_cal[tfIdx].medLegDur = 10.0;
-      if(m_legSpeed[tfIdx].Size() > 0)
-         m_cal[tfIdx].medLegSpeed = m_legSpeed[tfIdx].Median();
-      else
-         m_cal[tfIdx].medLegSpeed = m_cal[tfIdx].medRange / MathMax(1.0, m_cal[tfIdx].medLegDur);
+      //--- measured values with documented fallbacks, smoothed 15% per
+      //|  recalibration step like every other calibrated value (2.10.1)
+      double newAmp = (m_legAmp[tfIdx].Size() > 0) ? m_legAmp[tfIdx].Median()
+                                                   : m_cal[tfIdx].medRange;  // no legs: candle-range scale
+      double newDur = (m_legDur[tfIdx].Size() > 0) ? m_legDur[tfIdx].Median() : 10.0;
+      double newSpd = (m_legSpeed[tfIdx].Size() > 0)
+                      ? m_legSpeed[tfIdx].Median()
+                      : m_cal[tfIdx].medRange / MathMax(1.0, newDur);
+      double newThick, newPen;
       if(m_wickLen[tfIdx].Size() > 0)
         {
-         m_cal[tfIdx].zoneThickRef = m_wickLen[tfIdx].Percentile((double)p.zoneThicknessPct);
-         m_cal[tfIdx].penFallback   = m_wickLen[tfIdx].Percentile(75.0);
+         newThick = m_wickLen[tfIdx].Percentile((double)p.zoneThicknessPct);
+         newPen   = m_wickLen[tfIdx].Percentile(75.0);
         }
       else
         {
-         m_cal[tfIdx].zoneThickRef = m_cal[tfIdx].medWick;
-         m_cal[tfIdx].penFallback   = m_cal[tfIdx].medWick;
+         newThick = m_cal[tfIdx].medWick;
+         newPen   = m_cal[tfIdx].medWick;
         }
+      m_cal[tfIdx].medLegAmp    = SmoothStep(m_cal[tfIdx].medLegAmp, newAmp);
+      m_cal[tfIdx].medLegDur    = SmoothStep(m_cal[tfIdx].medLegDur, newDur);
+      m_cal[tfIdx].medLegSpeed  = SmoothStep(m_cal[tfIdx].medLegSpeed, newSpd);
+      m_cal[tfIdx].zoneThickRef = SmoothStep(m_cal[tfIdx].zoneThickRef, newThick);
+      m_cal[tfIdx].penFallback   = SmoothStep(m_cal[tfIdx].penFallback, newPen);
 
       //--- median daily range from closed M30 bars (2.5.4, M30 only) --
       if(tfIdx == 2)
@@ -564,7 +565,8 @@ private:
               }
            }
          // the newest bucket (current server day) is incomplete and never pushed
-         m_cal[2].medDailyRange = (buckets >= 2) ? m_dayRange[2].Median() : 0.0;
+         if(buckets >= 2)
+            m_cal[2].medDailyRange = SmoothStep(m_cal[2].medDailyRange, m_dayRange[2].Median());
         }
 
       //--- opening gaps (GAP source: INDEX / STOCK / ENERGY only) -----
