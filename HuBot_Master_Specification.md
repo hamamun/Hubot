@@ -1,6 +1,6 @@
 # HuBot (Human-like Bot): Master Specification
 
-**Version 0.17 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN**
+**Version 0.18 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN | Build: Part 1 BUILT (0.18), Parts 2-10 not built**
 
 > This document is built gradually. Each new Part is appended in the same format. Always give the AI builder the **whole document** and tell it which Part to build.
 
@@ -268,8 +268,8 @@ These are baseline values. The developer refines them during testing (per class 
 
 | Class | Behavior differences |
 |---|---|
-| FOREX_MAJOR / MINOR | Weekend closure rule; standard weights |
-| FOREX_EXOTIC | Wider-spread tolerance in percentile terms; reduced trading when spread is above its own 80th percentile |
+| FOREX_MAJOR / MINOR | Weekend closure rule; RelVolume weight x0.8 (tick volume is a weak proxy) |
+| FOREX_EXOTIC | Wider-spread tolerance in percentile terms; reduced trading when spread is above its own 80th percentile; RelVolume weight x0.8 |
 | METAL | Standard weights; stronger Volatility veto (spikes are common) |
 | INDEX | Gap awareness at the cash open; RelVolume weight x1.2; weekend rule |
 | ENERGY | Gap and inventory-news awareness; standard weights |
@@ -572,6 +572,8 @@ On start it restores state and **re-adopts open positions by magic number**, rec
 ---
 
 ## O. Part 1 deliverables and acceptance tests
+
+**Build status (0.18): BUILT.** All nine deliverables below exist in the repository's `MQL5/` tree (18 files, one module at a time with file-path headers and per-module self-test checklists, per section A). The 15 acceptance tests await the user's MT5 compile and run ("okay or not" loop). Parts 2-10 are not built.
 
 **Deliverables (build order):**
 1. `Config.mqh` (constants, enums, structs; no inputs)
@@ -3373,7 +3375,7 @@ The Part 7 Example A trade (BUY 0.32 lots at 1.08650, `S0 = 0.00218`, TP 1.08913
 
 | Part | Topic | Status |
 |---|---|---|
-| 1 | Technology and architecture | **Defined (this document)** |
+| 1 | Technology and architecture | **Defined (this document); BUILT (0.18)** |
 | 2 | Multi-timeframe roles, swings, trend phase, zones, zone memory | **Defined (see PART 2)** |
 | 3 | Candle language (metrics, single-candle and sequence reading) | **Defined (see PART 3)** |
 | 4 | Reversal state machine and real-vs-false scoring | **Defined (see PART 4)** |
@@ -3384,7 +3386,7 @@ The Part 7 Example A trade (BUY 0.32 lots at 1.08650, `S0 = 0.00218`, TP 1.08913
 | 9 | **Dashboard panel** (design finalized with the user, section K2; built with the EA) | **Defined (see K2)** |
 | 10 | Testing, walk-forward, full-set ablation, demo, small live (final validation before live) | **Pending (last)** |
 
-**Phase status (0.17): the specification is complete - Parts 1 to 9 are all defined (Part 9 as the finalized dashboard design in K2), and Part 10 is the only Part not yet written. Next phase: build the EA in MQL5 from Parts 1-9 (the repository currently holds only this specification), then Part 10 - testing, walk-forward, full-set ablation, demo, small live - as the final gate before live trading.**
+**Phase status (0.18): the specification is complete - Parts 1 to 9 are all defined (Part 9 as the finalized dashboard design in K2), and Part 10 is the only Part not yet written. Build phase under way: Part 1 (foundation - Config, Logger, InstrumentProfile, ParamLibrary, DataManager, Calibrator, the seven confirmation classes, StateStore, Controller and HuBot.mq5) is BUILT in `MQL5/` (0.18); next: Parts 2-9 one part at a time, each compiled by the user before the next part starts, then Part 10 - testing, walk-forward, full-set ablation, demo, small live - as the final gate before live trading.**
 
 ---
 
@@ -3449,6 +3451,7 @@ The Part 7 Example A trade (BUY 0.32 lots at 1.08650, `S0 = 0.00218`, TP 1.08913
 | 0.15 | **Part 8 added: Trail Stop and Profit Capture.** Three trail profiles picked once at fill from data HuBot already has — PATIENT (calm trend), GUARDED (choppy trend / transition), NOTRAIL (sideways range; D84, D88) — using the M30 phase and the symbol's own Efficiency-Ratio rank (ChopThreshold 0.40, J). The trail sleeps until break-even, which gains a third trigger: profit >= 1.0R (D85). After break-even the stop is the highest of up to five floors (D86): F1 break-even, F2 the existing structure trail, F3 a leash that caps the give-back behind the best price, F4 milestone stair locks, and F5 the near-target profit capture (lock 60% of open profit from 70% of the way to the TP, 75% from 85%). All floors are R- or TP-share based, so one rule set fits every symbol (D87), mirrored for buys and sells (D89). New module `CHB_TrailManager` computes stops only; `CHB_TradeManager` applies them with the unchanged Part 7 guarantees (stop only in favor, TP never moved, no partials). Profile numbers are J baselines validated in Part 10 (D90, OPEN-31/32/33). Sections E.1, E.2, D76, 7.1.1, 7.1.6 (record), 7.4.2, roadmap row 8 status and OPEN-25 updated |
 | 0.16 | **Part 9 dashboard design finalized with the user (section K2, D91-D94).** One read-only panel, top-left, in fixed group order: header line (version, HEDGING, DEMO/REAL + account number, server clock), symbol line (class, OPEN/CLOSED/PAUSED, live spread), SETTINGS (the two inputs), MARKET (trend + steady/choppy, support, resistance), FORECAST (exactly 2 rows: colored BUY/SELL, then entry/lot/SL/TP with money and duration), TRADE (exactly 3 rows: colored BUY/SELL + LIMIT/OPEN, then entry/lot/SL/TP/P-L/To-target with ask-or-bid live at the end, then bars x/x and minutes; HuBot's own trades only), EVENTS / ACTION (one neutral row for the latest forecast decision and one for the latest trading event), HISTORY (signals, wins, losses, colored net). Appearance locked to the user's reference picture: solid panel `C'0,43,54'`, text `C'131,148,150'`, separators `C'46,81,90'`, Segoe UI 11 (headers, double-drawn) / 10 (body); only BUY/SELL words in FORECAST/TRADE and profit/loss values are colored. Hard rule: the panel measures every row with `TextGetSize` and auto-sizes - no truncation, no overlap (K2-T1). Refresh: 1 Hz timer + new-bar + events, rewriting only changed text; constant object count; no new inputs. OPEN-6 closed; A.9, D22, E.1 and roadmap row 9 updated |
 | 0.17 | **Roadmap and open-items review (user request); full-file audit.** Section P: row 9 status unified to **Defined (see K2)** (topic now notes the build comes with the EA), row 10 status bolded, and a standing **phase status** paragraph added - the specification is complete through Part 9, the next phase is building the EA from Parts 1-9, and Part 10 is the last gate. Section Q: a triage note added; OPEN-11 closed (news wait decided in Part 7); OPEN-25 closed (merged into OPEN-31); OPEN-3 reworded (still carried in 2.14, finalize during the build); OPEN-4 reworded (the "before Part 4" deadline passed - Part 4 J baselines stand until the screenshots arrive); all remaining items confirmed fine as they stand (user screenshots: 4/7/9; Part 10 data: the rest). Audit results: decisions D1-D94 complete with no gaps, every numeric section reference (2.14, 3.13, 4.18, 5.16, 6.16, 7.13, 8.9, 4.7, 7.4.2, 7.5, G.3) resolves, every "Part 8" mention means the trail stop, changelog 0.1-0.17 aligned with the header |
+| 0.18 | **Build phase started: Part 1 BUILT and marked (user request).** All nine section-O deliverables implemented in the repository's `MQL5/` tree (18 files): Config, Logger, InstrumentProfile, ParamLibrary, DataManager, Calibrator, IConfirmation + ConfAggregator + the seven `CHB_Conf_*` classes, StateStore, Controller and `HuBot.mq5` (exactly the two inputs of section L). Marked in the header (Build line), section O (Build status) and roadmap row 1. A four-point re-check against this document (1. syntax, 2. logic, 3. spec fidelity, 4. completeness) produced alignment fixes: file/class `Conf_Volatility` / `CHB_Conf_Volatility` (E.1, F.3); compile-time constant `HB_LOG_LEVEL` (L); state file `.dat` (M); ranks stored as fractions 0.97 / 0.995 to match the Part 3/5 comparisons; spread distribution read from the bars' spread field (G.2); body and wick **ratio** distributions added (G.2); RelVolume uses the rolling average (F.3); Bollinger bandwidth added (F.3); candle-range percentile added inside Volatility (F.3); G.1 class modifiers follow the G.1 table exactly (Part 5's weight table stays in Part 5); OnInit order follows the J event-flow row (run Calibrator before confirmations, restore after the lock); the scheduled recalibration check sits in the OnTimer row (J); the server-time offset gains the symbol-session-times fallback (I.2, OPEN-3 build detail); threshold logs carry old value, new value and reason (G.2 safety rule 5); file headers carry full paths (A.2); input help texts are the exact section L wording. **Pass-3 full-file re-check:** state file matches M exactly (`<symbol>_<magic>.dat`, no prefix); forex `RelVolume` x0.8 coded and G.1 states it (consistency with 5.5); Calibrator not-ready rank defaults scaled to fractions; `OnTester` forwarding added (E.1); Classify keeps its comment honest (calc mode gates the forex family, name heuristics decide the class). |
 
 ---
 
