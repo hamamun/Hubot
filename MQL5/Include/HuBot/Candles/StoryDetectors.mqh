@@ -86,7 +86,7 @@ private:
    bool PriorOk(const int t, const int f, const int storyDir, double &legs)
      {
       legs = 0.0;
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       double medLeg = m_cal.MedLegAmp(t);
       if(medLeg <= 0.0)
          return(false);
@@ -168,7 +168,7 @@ private:
       c1.isClimax = false;
       c1.isSpike  = false;
       GetC(t, 1, c1);   // flags only; keep the false defaults if the read fails
-      SHB_Story &s = out[n];
+      SHB_Story s;
       s.id              = 0;   // assigned by the tracker
       s.tf              = m_data.Tf(t);
       s.type            = type;
@@ -189,6 +189,7 @@ private:
       s.followStatus    = HB_FOLLOW_PENDING;
       s.followTime      = 0;
       s.followStrength  = 0.0;
+      out[n] = s;
       n++;
      }
 
@@ -296,7 +297,7 @@ private:
       int nl = m_structure.GetLegs(tf, HB_LAYER_MAIN, legs, 12);
       if(nl <= 0)
          return(false);
-      const SHB_Leg &lg = legs[nl - 1];   // newest (arrays are oldest->newest)
+      const SHB_Leg lg = legs[nl - 1];   // newest (arrays are oldest->newest)
       if(lg.direction != -dir || lg.efficiency < m_ptf[t].climaxEffMin)
          return(false);
       //--- locate the leg's end swing time
@@ -343,7 +344,7 @@ public:
       n = 0;
       if(t < 0 || t >= HB_TF_COUNT)
          return;
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       SHB_Candle c1;
       if(!GetC(t, 1, c1))
          return;
@@ -422,9 +423,9 @@ public:
    //| 2) SWEEP: wick beyond a level, back inside within 2 bars (3.6  |
    //| test: a close that stays beyond gives none)                    |
    //+---------------------------------------------------------------+
-   void DetSweep(const int t, const int dir, SHB_Story out[], int &n)
+   void DetSweep(const int t, const int dir, SHB_Story &out[], int &n)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       double medSpread = m_cal.MedSpread(t);
       double medLeg    = m_cal.MedLegAmp(t);
       double zt        = m_cal.ZoneThickRef(t);
@@ -527,9 +528,9 @@ public:
    //| 3) FADING: net approach of >= priorMoveMinLegs over the window |
    //| with least-squares slopes turning (3.4.2)                      |
    //+---------------------------------------------------------------+
-   void DetFading(const int t, const int dir, SHB_Story out[], int &n)
+   void DetFading(const int t, const int dir, SHB_Story &out[], int &n)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       int    nb = p.fadingLookbackBars;
       double medLeg  = m_cal.MedLegAmp(t);
       double medRange = m_cal.MedRange(t);
@@ -586,9 +587,9 @@ public:
    //+---------------------------------------------------------------+
    //| 4) ABSORPTION: repeated tests of a band without progress (3.4.2)|
    //+---------------------------------------------------------------+
-   void DetAbsorption(const int t, const int dir, SHB_Story out[], int &n)
+   void DetAbsorption(const int t, const int dir, SHB_Story &out[], int &n)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       int    nb = p.absorptionLookback;
       double zt     = m_cal.ZoneThickRef(t);
       double medLeg = m_cal.MedLegAmp(t);
@@ -702,9 +703,9 @@ public:
    //+---------------------------------------------------------------+
    //| 5) ENGULFING (bullish version; bearish = mirror)               |
    //+---------------------------------------------------------------+
-   void DetEngulfing(const int t, const int dir, SHB_Story out[], int &n)
+   void DetEngulfing(const int t, const int dir, SHB_Story &out[], int &n)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       SHB_Candle c0, c1;
       if(!GetC(t, 1, c0) || !GetC(t, 2, c1) || !GapOk(t, 2))
          return;
@@ -739,9 +740,9 @@ public:
    //+---------------------------------------------------------------+
    //| 6) STAR: C2 big opposite, C1 small, C0 reversal (morning star) |
    //+---------------------------------------------------------------+
-   void DetStar(const int t, const int dir, SHB_Story out[], int &n)
+   void DetStar(const int t, const int dir, SHB_Story &out[], int &n)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       SHB_Candle c0, c1, c2;
       if(!GetC(t, 1, c0) || !GetC(t, 2, c1) || !GetC(t, 3, c2) || !GapOk(t, 3))
          return;
@@ -784,9 +785,9 @@ public:
    //+---------------------------------------------------------------+
    //| 7) INSIDE_FAKEOUT: mother, insides, break back inside (3.4.2)  |
    //+---------------------------------------------------------------+
-   void DetInsideFakeout(const int t, const int dir, SHB_Story out[], int &n)
+   void DetInsideFakeout(const int t, const int dir, SHB_Story &out[], int &n)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       double zt = m_cal.ZoneThickRef(t);
       if(zt <= 0.0)
          return;
@@ -861,9 +862,9 @@ public:
    //+---------------------------------------------------------------+
    //| 8) THREE_BAR: C2 opposite, C1 lowest, C0 closes past C1.high   |
    //+---------------------------------------------------------------+
-   void DetThreeBar(const int t, const int dir, SHB_Story out[], int &n)
+   void DetThreeBar(const int t, const int dir, SHB_Story &out[], int &n)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       SHB_Candle c0, c1, c2;
       if(!GetC(t, 1, c0) || !GetC(t, 2, c1) || !GetC(t, 3, c2) || !GapOk(t, 3))
          return;
@@ -901,9 +902,9 @@ public:
    //+---------------------------------------------------------------+
    //| 9) TWEEZER bottom/top: matching extremes two bars apart (3.4.2)|
    //+---------------------------------------------------------------+
-   void DetTweezer(const int t, const int dir, SHB_Story out[], int &n)
+   void DetTweezer(const int t, const int dir, SHB_Story &out[], int &n)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       double zt = m_cal.ZoneThickRef(t);
       double ms = m_cal.MedSpread(t);
       if(zt <= 0.0 || ms <= 0.0)
@@ -938,9 +939,9 @@ public:
    //+---------------------------------------------------------------+
    //| 10) CLIMAX: efficient opposite leg's last 2 bars + rejection   |
    //+---------------------------------------------------------------+
-   void DetClimax(const int t, const int dir, SHB_Story out[], int &n)
+   void DetClimax(const int t, const int dir, SHB_Story &out[], int &n)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       SHB_Candle c1;
       if(!GetC(t, 1, c1))
          return;
@@ -972,9 +973,9 @@ public:
    //+---------------------------------------------------------------+
    //| 11) DISPLACEMENT: fast away-move closing past the prior 3 bars |
    //+---------------------------------------------------------------+
-   void DetDisplacement(const int t, const int dir, SHB_Story out[], int &n)
+   void DetDisplacement(const int t, const int dir, SHB_Story &out[], int &n)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       int    d = p.displaceBars;
       double medLeg = m_cal.MedLegAmp(t);
       if(medLeg <= 0.0 || d < 1 || d + p.dispPriorBars > m_metrics.Filled(t))

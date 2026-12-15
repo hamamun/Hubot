@@ -107,7 +107,7 @@ public:
       if(t < 0 || t >= HB_TF_COUNT || (dir != 1 && dir != -1))
          return(ev);
 
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       int lookback = (lookbackBars > 0 ? lookbackBars : p.evidenceLookbackBars);
 
       //--- gather this direction's stories inside the window, no FAILED (3.5)
@@ -159,7 +159,7 @@ public:
         }
       ev.rawStrength = HB_Clamp01(1.0 - prod);
 
-      const SHB_Story &strong = m_stories[bestIdx];
+      const SHB_Story strong = m_stories[bestIdx];
       ev.strongestStoryId = strong.id;
       ev.strongestType    = strong.type;
 
