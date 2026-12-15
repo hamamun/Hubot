@@ -193,20 +193,29 @@ public:
      {
       uint t0 = GetTickCount();
       long total = 0;
+      bool ok = true;
       for(int t = 0; t < HB_TF_COUNT; t++)
         {
          ENUM_TIMEFRAMES tf = m_data.Tf(t);
          int n = m_metrics.Capacity(t);
          MqlRates r[];
-         if(!m_data.GetRates(tf, 1, n + 2, r) || ArraySize(r) < n + 2)
-           {
-            m_log.Warn("CANDLE warm-up: not enough history on " + TFName(t));
-            return(false);
-           }
          m_metrics.Reset(t);
          m_reads.Reset(t);
          m_tracker.Reset(t);
-         for(int i = n; i >= 0; i--)
+         bool full = m_data.GetRates(tf, 1, n + 2, r);
+         int got = ArraySize(r);   // CopyRates fills what exists when short
+         if(got < 50)              // fewer than 50 closed candles (3.10)
+           {
+            m_log.Warn("CANDLE warm-up: fewer than 50 closed candles on " + TFName(t)
+                       + " - empty results");
+            ok = false;
+            continue;
+           }
+         if(!full)                 // 50..CandleBufferBars-1 bars: replay what exists
+            m_log.Warn("CANDLE warm-up: partial history on " + TFName(t)
+                       + " bars=" + IntegerToString(got) + " of " + IntegerToString(n + 2));
+         int use = (int)MathMin(n, got - 2);
+         for(int i = use; i >= 0; i--)
            {
             m_metrics.FeedBar(t, r[i], r[i + 1]);
             ProcessBar(t);
@@ -219,7 +228,7 @@ public:
          WriteCandlesCsv();
       m_log.Info("CANDLE warm-up done bars=" + IntegerToString(total)
                  + " ms=" + IntegerToString((int)(GetTickCount() - t0)));
-      return(true);
+      return(ok);
      }
 
    //+---------------------------------------------------------------+
