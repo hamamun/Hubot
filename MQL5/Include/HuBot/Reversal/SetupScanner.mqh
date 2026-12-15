@@ -592,6 +592,7 @@ public:
 
       //--- candidateExtreme: stories' invalidation prices + bar lows since touch
       double extreme = (s.direction > 0) ? 1e30 : -1e30;
+      double maxPriorLegs = 0;
       int sn = 0;
       SHB_Story tmp[32];
       s.supportingCount = 0;
@@ -613,6 +614,8 @@ public:
             else                extreme = MathMax(extreme, ext);
             if(s.supportingCount < 8)
                s.supportingStoryIds[s.supportingCount++] = tmp[i].id;
+            if(tmp[i].priorMoveLegs > maxPriorLegs)
+               maxPriorLegs = tmp[i].priorMoveLegs;
             sn++;
             if(tmp[i].triggerPrice != 0)
               {
@@ -645,6 +648,7 @@ public:
          return(false);
       s.candidateExtreme     = extreme;
       s.candidateExtremeTime = now;
+      s.priorMoveLegs        = maxPriorLegs;
       s.extremeExtended      = false;
       s.lastUpdateTime       = now;
       m_book.Put(idx, s);
