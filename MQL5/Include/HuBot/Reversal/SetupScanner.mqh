@@ -296,7 +296,7 @@ private:
      }
 
    //--- band anchors (4.3.1 pullback): with-trend only
-   bool PullbackBand(const int dir, double &lo, double &hi)
+   bool PullbackBand(const int dir, double &lo, double &hi, double &amp)
      {
       SHB_MapContext ctx = m_struct.GetContext(dir);
       if(ctx.alignment != HB_ALIGN_SUPPORTS || ctx.reversalClass != HB_RCLASS_WITH_TREND)
@@ -307,9 +307,10 @@ private:
         {
          if(!legs[i].isImpulse || legs[i].direction != dir)
             continue;
-         double amp = legs[i].amplitude;
-         if(amp < m_cal.MedLegAmp(Tfi(PERIOD_M15)))
+         double legAmp = legs[i].amplitude;
+         if(legAmp < m_cal.MedLegAmp(Tfi(PERIOD_M15)))
             continue;
+         double amp = legAmp;   // used below for the band bounds
          //--- end price of the leg = the ending swing's price
          SHB_Swing sw[64];
          int ns = m_struct.GetSwings(PERIOD_M15, HB_LAYER_MAIN, sw, 64, false);
@@ -320,6 +321,7 @@ private:
               { endPrice = sw[k].price; found = true; }
          if(!found)
             continue;
+         amp = legAmp;
          double f618 = m_ptf[0].fibHigh;    // 0.618
          double f382 = m_ptf[0].fibLow;     // 0.382
          double f786 = m_ptf[0].fibLapse;   // 0.786
@@ -427,8 +429,8 @@ public:
       for(int d = 0; d < 2; d++)
         {
          int dir = (d == 0) ? +1 : -1;
-         double lo = 0, hi = 0;
-         if(!PullbackBand(dir, lo, hi))
+         double lo = 0, hi = 0, amp = 0;
+         if(!PullbackBand(dir, lo, hi, amp))
             continue;
          //--- zone overlap: the zone is the anchor instead
          SHB_Zone ov;
@@ -439,7 +441,7 @@ public:
          if(overZone)
             continue;    // handled by the zone loop (confluence noted at C7)
          TryCreate(dir, HB_ANCHOR_PULLBACK, -1, lo, hi,
-                   m_cal.MedLegAmp(Tfi(PERIOD_M15)), HB_LQ_SOFT, now, false, ov);
+                   amp, HB_LQ_SOFT, now, false, ov);
         }
      }
 
