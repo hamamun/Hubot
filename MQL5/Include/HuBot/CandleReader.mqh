@@ -221,6 +221,10 @@ public:
             m_metrics.FeedBar(t, r[i], r[i + 1]);
             ProcessBar(t);
             total++;
+            //--- drain mid-replay: the 1024-row event queue overflowed in
+            //|  long warm-ups (oldest rows were silently overwritten)
+            if(m_tracker.PendingEvents() > 512)
+               WriteCandlesCsv();
            }
         }
       //--- flush every queued warm-up row (created + resolved + evidence)
