@@ -58,6 +58,10 @@ private:
      };
    SFailRec m_fail[HB_FAIL_LEDGER];
    int      m_failN;
+   //--- state changes fired during Scan, drained by the facade (4.15 rows)
+   int      m_evtN;
+   int      m_evtId[16];
+   string   m_evtEv[16];
 
    int Tfi(const ENUM_TIMEFRAMES tf) const
      {
@@ -130,7 +134,8 @@ private:
       if(isZone)
         {
          int recent = 0;
-         datetime cut = now - m_ptf[1].usedUpWindowBars * 60;
+         datetime cut = now - m_ptf[1].usedUpWindowBars
+                      * PeriodSeconds(PERIOD_M15);
          for(int k = 0; k < z.touchCount && k < 8; k++)
             if(z.touches[k].time >= cut)
                recent++;
@@ -182,13 +187,37 @@ private:
      }
 
    //--- creation condition 2: prior move into the anchor (4.3.2)
-   bool PriorMoveInto(const int dir, const int t)
+   //--- 4.3.2 cond2: net move of the last priorMoveBars M15 bars toward the
+   //|  anchor, at least priorMoveMinLegs median legs. Reads the newest M15
+   //|  bar already closed at the evaluated bar (as-of), so replay evaluation
+   //|  never sees future bars; magnitude is absolute, direction is checked
+   //|  separately (a buy needs a DOWN move, whose signed net is negative).
+   bool PriorMoveInto(const int dir, const int t, const datetime now)
      {
-      int moveDir = 0;
-      double legs = m_candles.PriorMove(PERIOD_M15, m_ptf[t].priorMoveBars, moveDir);
-      //--- for a buy the anchor is below: price must have moved DOWN into it
-      int toward = -dir;
-      return(moveDir == toward && legs >= m_ptf[t].priorMoveMinLegs);
+      int bars = m_ptf[t].priorMoveBars;
+      if(bars < 1)
+         return(false);
+      double med = m_cal.MedLegAmp(Tfi(PERIOD_M15));
+      if(med <= 0.0)
+         return(false);
+      const datetime closeTime = now + PeriodSeconds(PERIOD_M5);
+      int s1 = 1;
+      SHB_Candle c;
+      while(s1 < 4000 && m_candles.GetCandle(PERIOD_M15, s1, c))
+        {
+         if(c.time + PeriodSeconds(PERIOD_M15) <= closeTime)
+            break;
+         s1++;
+        }
+      if(!m_candles.GetCandle(PERIOD_M15, s1, c))
+         return(false);
+      double cNew = c.close;
+      if(!m_candles.GetCandle(PERIOD_M15, s1 + bars, c))
+         return(false);
+      double net = cNew - c.close;
+      int moveDir = (net > 0.0 ? 1 : (net < 0.0 ? -1 : 0));
+      //--- toward the anchor: for a buy price must have moved DOWN into it
+      return(moveDir == -dir && MathAbs(net) / med >= m_ptf[t].priorMoveMinLegs);
      }
 
    //--- does this anchor already have a live setup (4.3.2 rule 3)?
@@ -250,6 +279,9 @@ private:
         }
       if(lowest >= 0 && score > lowScore)
         {
+         SHB_Setup old;
+         if(m_book.Get(lowest, old))
+            Fire(old.id, "EXPIRED");
          m_book.SetState(lowest, HB_SS_EXPIRED, now, "replaced-lower-score");
          int slot = m_book.CreateWatching(dir, (ENUM_HB_ANCHOR_KIND)kind, anchorId,
                                           lo, hi, score, now);
@@ -348,8 +380,28 @@ public:
    //+------------------------------------------------------------------+
    //| Scan: create WATCHING setups from qualified anchors (4.3.2)      |
    //+------------------------------------------------------------------+
+   void Fire(const int id, const string ev)
+     {
+      if(m_evtN < 16)
+        {
+         m_evtId[m_evtN] = id;
+         m_evtEv[m_evtN] = ev;
+         m_evtN++;
+        }
+     }
+   int EventCount() const { return(m_evtN); }
+   bool GetEvent(const int i, int &id, string &ev) const
+     {
+      if(i < 0 || i >= m_evtN)
+         return(false);
+      id = m_evtId[i];
+      ev = m_evtEv[i];
+      return(true);
+     }
+
    void Scan(const datetime now, const int barShift = 1)
      {
+      m_evtN = 0;
       SHB_Zone zones[64];
       int nz = m_struct.GetZones(-DBL_MAX, DBL_MAX, 0.0, zones);
 
@@ -460,7 +512,7 @@ public:
       if(!inBand)
          return;
       //--- condition 2: prior move into the anchor
-      if(!PriorMoveInto(dir, t))
+      if(!PriorMoveInto(dir, t, now))
          return;
       //--- place it (rule 4: slot limit / replacement)
       int slot = PlaceSetup(dir, (int)kind, anchorId, lo, hi, score, lq,
@@ -481,6 +533,7 @@ public:
          s.reasons           = "watch-created " + AnchorName(kind)
                                + " score=" + DoubleToString(score, 2);
          m_book.Put(slot, s);
+         Fire(s.id, "WATCHING");
         }
       if(m_log != NULL)
          m_log.Info("SETUP " + IntegerToString(s.id) + " "
