@@ -202,9 +202,10 @@ public:
    //|  CANDIDATE without CONFIRMED within ConfirmWindowBars -> EXPIRED
    //|  CONFIRMED not executed within ConfirmedHoldBars -> EXPIRED
    void EvictExpired(const datetime now, const int watchMaxBars,
-                     const int confirmWindowBars, const int confirmedHoldBars)
+                     const int confirmWindowBars, const int confirmedHoldBars,
+                     const int skipBelow = 0)
      {
-      for(int i = 0; i < m_count; i++)
+      for(int i = skipBelow; i < m_count; i++)
         {
          if(m_book[i].state == HB_SS_WATCHING
             && now - m_book[i].createdTime >= watchMaxBars * 60)

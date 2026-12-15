@@ -18,6 +18,7 @@
 #include <HuBot\CandleReader.mqh>
 #include <HuBot\StateStore.mqh>
 #include <HuBot\Confirmations\ConfAggregator.mqh>
+#include <HuBot\ReversalStateMachine.mqh>
 
 //+------------------------------------------------------------------+
 //| CHB_Controller                                                    |
@@ -39,6 +40,8 @@ private:
    CHB_StructureEngine     m_struct;
    CHB_CandleReader        m_candles;
    CHB_StateStore          m_state;
+   CHB_RiskManager         m_risk;      // Part 4 4.7.4 (stub until Part 7)
+   CHB_ReversalSM          m_reversal;  // Part 4 4.12
    bool                    m_warmed;   // D30 warm-up finished
 
    //--- run state
@@ -100,7 +103,7 @@ private:
 
    void SaveState()
      {
-      m_state.Save(&m_cal, &m_struct);
+      m_state.Save(&m_cal, &m_struct, &m_reversal);
       m_lastStateSave = TimeCurrent();
      }
 
@@ -128,6 +131,8 @@ private:
            {
             m_struct.WarmUp();
             m_candles.WarmUp();
+            m_reversal.WarmUp();       // D48 replay (restored slots are skipped)
+            m_reversal.SetLiveStart(TimeCurrent());
             m_warmed = true;
            }
          SaveState();
@@ -202,13 +207,31 @@ private:
       if(m30New) m_candles.OnNewBar(PERIOD_M30);
       if(m15New) m_candles.OnNewBar(PERIOD_M15);
       m_candles.OnNewBar(PERIOD_M5);
-      //--- step 4  : candidate generation             -> Part 4
+      //--- step 4  : reversal engine (Part 4): anchors, candidates, gates
+      m_reversal.OnNewBar(PERIOD_M5);
       //--- step 5  : confirmation aggregation + score -> Part 5
       //--- step 6  : news, session and spread filters -> Part 6
       //--- step 7  : forecast and expectation value   -> Part 7
       //--- step 8  : risk and order management        -> Part 7
-      //--- step 9  : decision log / CSV               -> Part 4+
-      //--- (no candidates exist in Part 1: no CSV rows yet, header only)
+      //--- step 9  : decision log / CSV (Part 4, section 4.15)
+      DrainDecisions();
+     }
+
+   //+---------------------------------------------------------------+
+   //| step 9 (4.15): drain state-change rows into decisions CSV      |
+   //+---------------------------------------------------------------+
+   void DrainDecisions()
+     {
+      SHB_Setup rows[HB_DEC_SLOTS];
+      string    evs[HB_DEC_SLOTS];
+      int n = m_reversal.DrainDecisions(rows, evs, HB_DEC_SLOTS);
+      for(int i = 0; i < n; i++)
+        {
+         datetime when = rows[i].lastUpdateTime;
+         string session = m_prof.SessionName(m_prof.GetSession(when));
+         string spread = IntegerToString((int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD));
+         m_log.SetupDecisionRow(rows[i], evs[i], session, spread);
+        }
      }
 
 public:
@@ -373,6 +396,32 @@ public:
          return(false);
         }
 
+      //--- 8b. Part 4: account caution (4.7.4 stub) + reversal engine (4.12)
+      if(!m_risk.Init(m_disableRisk, &m_log))
+        {
+         m_log.Error("Risk manager initialization failed");
+         m_conf.Deinit();
+         m_cal.Deinit();
+         m_data.Deinit();
+         m_log.Close();
+         return(false);
+        }
+      if(!m_reversal.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_struct, &m_candles,
+                          &m_conf, &m_risk, &m_log))
+        {
+         m_log.Error("Reversal engine initialization failed");
+         m_conf.Deinit();
+         m_cal.Deinit();
+         m_data.Deinit();
+         m_log.Close();
+         return(false);
+        }
+      if(m_historyReady)
+        {
+         m_reversal.WarmUp();          // D48 replay before the state restore
+         m_reversal.SetLiveStart(TimeCurrent());
+        }
+
       //--- 9. instance lock with heartbeat (J.2)
       if(!AcquireLock())
         {
@@ -386,7 +435,7 @@ public:
       //--- 10. restore state (M); tester skips inside StateStore
       m_state.Init(_Symbol, m_magic, &m_log);
       bool found = false;
-      m_state.Load(&m_cal, found, &m_struct);
+      m_state.Load(&m_cal, found, &m_struct, &m_reversal);
       m_foundState = found;
       if(m_historyReady)
          SaveState();   // keep the on-disk snapshot fresh so re-attach restores (test 12)
@@ -434,6 +483,8 @@ public:
          if(m_cal.CalibrateAll(false, "daily-schedule"))
            {
             m_struct.LogScorecard();   // daily Location Scorecard (D54 / test 22)
+            CHB_ShadowAudit *shd = m_reversal.Shadow();
+            shd.Report("daily");                  // 4.7.5 shadow audit
             SaveState();
            }
          else
@@ -450,7 +501,53 @@ public:
      {
       m_struct.LogScorecard();   // end-of-run scorecard (test 22)
       m_candles.PrintDistribution();   // story/follow distribution (3.11)
+      FunnelReport();            // Part 4 (4.15) end-of-run funnel
+      CHB_ShadowAudit *shd = m_reversal.Shadow();
+      shd.Report("tester");
       return(0.0);
+     }
+
+   //+---------------------------------------------------------------+
+   //| 4.15 funnel report: states, conversions, tiers, waits, cautions |
+   //+---------------------------------------------------------------+
+   void FunnelReport()
+     {
+      int created, w2c, c2f, confExp, inv, exp, closed;
+      int tierN[4]; double tierSum[4]; int waitHit[5]; int cautHit[8];
+      m_reversal.FunnelCounts(created, w2c, c2f, confExp, inv, exp, closed,
+                              tierN, tierSum, waitHit, cautHit);
+      SHB_Setup all[HB_DEC_SLOTS];
+      int n = m_reversal.GetSetups(all, HB_DEC_SLOTS, false);
+      int st[7] = {0, 0, 0, 0, 0, 0, 0};
+      for(int i = 0; i < n; i++)
+         st[(int)all[i].state]++;
+      m_log.Info("FUNNEL states: WATCHING=" + IntegerToString(st[0])
+                 + " CANDIDATE=" + IntegerToString(st[1])
+                 + " CONFIRMED=" + IntegerToString(st[2])
+                 + " ACTIVE=" + IntegerToString(st[3])
+                 + " INVALIDATED=" + IntegerToString(st[4])
+                 + " EXPIRED=" + IntegerToString(st[5])
+                 + " CLOSED=" + IntegerToString(st[6]));
+      m_log.Info("FUNNEL transitions: W->C=" + IntegerToString(w2c)
+                 + " C->CONF=" + IntegerToString(c2f)
+                 + " conf-expired=" + IntegerToString(confExp)
+                 + " invalidated=" + IntegerToString(inv)
+                 + " expired=" + IntegerToString(exp)
+                 + " closed=" + IntegerToString(closed));
+      string tNames[4] = {"none", "B", "A", "A+"};
+      for(int t = 0; t < 4; t++)
+         if(tierN[t] > 0)
+            m_log.Info("FUNNEL tier " + tNames[t] + " n=" + IntegerToString(tierN[t])
+                       + " avgConf=" + DoubleToString(tierSum[t] / tierN[t], 1));
+      string wNames[5] = {"SPIKE", "NEWS", "CONFLICT", "REPEAT_FAIL", "INDICATOR"};
+      for(int b = 0; b < 5; b++)
+         if(waitHit[b] > 0)
+            m_log.Info("FUNNEL wait " + wNames[b] + "=" + IntegerToString(waitHit[b]));
+      string cNames[8] = {"ALIGN_STRONG", "ALIGN", "LOCATION", "BREAKRISK",
+                          "CLUTTER", "FAILURE", "INDICATOR", "ACCOUNT"};
+      for(int b = 0; b < 8; b++)
+         if(cautHit[b] > 0)
+            m_log.Info("FUNNEL caution " + cNames[b] + "=" + IntegerToString(cautHit[b]));
      }
 
    //--- OnTradeTransaction: order/deal feedback (Part 7 wires it) -----

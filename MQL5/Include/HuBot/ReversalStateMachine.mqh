@@ -65,6 +65,7 @@ private:
    bool     m_liveSet;
    datetime m_liveStart;
    bool     m_newsLogged;
+   int      m_restoredN;   // setups restored from disk before a replay
 
    //--- state-change queue for the Controller's decisions CSV (4.15)
    SHB_Setup m_dec[HB_DEC_SLOTS];
@@ -363,6 +364,9 @@ private:
             continue;
          if(!m_book.IsLive(s.state))
             continue;
+         //--- during a replay, never touch setups restored from disk
+         if(m_replay && idx < m_restoredN)
+            continue;
 
          //--- 4.9 invalidations (immediate)
          if(CheckInvalidation(idx, s, now, bar, buf))
@@ -486,7 +490,7 @@ private:
 
       //--- age-based expiry (4.9): watch 144, candidate 36, confirmed 12
       m_book.EvictExpired(now, p.watchMaxBars, p.confirmWindowBars,
-                           p.confirmedHoldBars);
+                           p.confirmedHoldBars, m_replay ? m_restoredN : 0);
       //--- queue age expiries for the CSV/log (endReason set this bar)
       for(int i = 0; i < m_book.Count(); i++)
         {
@@ -520,6 +524,7 @@ public:
       m_cls = m_prof.Class();
       m_p5 = m_lib.Get(m_cls, PERIOD_M5);
       m_replay = false; m_liveSet = false; m_liveStart = 0; m_newsLogged = false;
+      m_restoredN = 0;
       m_decN = 0;
       m_fCreated = m_fW2C = m_fC2F = m_fConfExpired = m_fInv = m_fExpired = m_fClosed = 0;
       for(int i = 0; i < 4; i++) { m_fTierN[i] = 0; m_fTierSum[i] = 0; }
@@ -723,6 +728,8 @@ public:
       ok = m_scanner.LoadState(fileHandle, foundFail) && ok;
       //--- 4.14: invalidation/expiry are re-applied on the next EvalBar;
       //|  a restored CONFIRMED setup ages out via ConfirmedHoldBars
+      if(foundBook)
+         m_restoredN = m_book.Count();
       if((foundBook || foundFail) && m_log != NULL)
          m_log.Info("REVERSAL state restored (" + IntegerToString(m_book.Count())
                     + " setups)");
