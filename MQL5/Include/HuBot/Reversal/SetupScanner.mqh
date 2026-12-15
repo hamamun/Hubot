@@ -23,6 +23,7 @@
 #include <HuBot\StructureEngine.mqh>
 #include <HuBot\CandleReader.mqh>
 #include <HuBot\Reversal\SetupBook.mqh>
+#include <HuBot\Reversal\LocationAssessor.mqh>
 
 #define HB_TFMASK_M5    1
 #define HB_TFMASK_M15   2
@@ -260,7 +261,7 @@ private:
                s.locationQuality = lq;
                s.breakRisk       = brisk;
                s.clutter         = clutter;
-               s.riskMult        = QualityRiskMult(lq);
+               s.riskMult        = HB_QualityRiskMult(lq);
                m_book.Put(slot, s);
               }
            }
@@ -270,29 +271,6 @@ private:
          m_log.Debug("SETUP no slot (dir=" + IntegerToString(dir)
                      + " max=" + IntegerToString(m_ptf[0].maxSetupsPerDirection) + ")");
       return(-1);
-     }
-
-   double QualityRiskMult(const ENUM_HB_LOC_QUALITY lq) const
-     {
-      if(lq == HB_LQ_MAJOR || lq == HB_LQ_STRONG) return(1.0);
-      if(lq == HB_LQ_NORMAL) return(0.75);
-      if(lq == HB_LQ_SOFT)   return(0.50);
-      return(1.0);
-     }
-
-   int QualityAdd(const ENUM_HB_LOC_QUALITY lq) const
-     {
-      if(lq == HB_LQ_MAJOR) return(-3);
-      if(lq == HB_LQ_STRONG) return(0);
-      if(lq == HB_LQ_NORMAL) return(+5);
-      if(lq == HB_LQ_SOFT)   return(+8);
-      return(0);
-     }
-
-   int QualityExtraProofs(const ENUM_HB_LOC_QUALITY lq) const
-     {
-      if(lq == HB_LQ_NORMAL || lq == HB_LQ_SOFT) return(1);
-      return(0);
      }
 
    //--- band anchors (4.3.1 pullback): with-trend only
@@ -496,9 +474,9 @@ public:
          s.locationQuality   = lq;
          s.breakRisk         = BreakRisk(dir, isZone, zref, mid);
          s.clutter           = Clutter(anchorId, mid);
-         s.riskMult          = QualityRiskMult(lq);
-         s.thresholdAdd      = QualityAdd(lq);
-         s.extraProofs       = QualityExtraProofs(lq);
+         s.riskMult          = HB_QualityRiskMult(lq);
+         s.thresholdAdd      = HB_QualityAdd(lq);
+         s.extraProofs       = HB_QualityExtraProofs(lq);
          s.confirmThresholdEff = m_ptf[t].confirmThreshold + s.thresholdAdd;
          s.reasons           = "watch-created " + AnchorName(kind)
                                + " score=" + DoubleToString(score, 2);
