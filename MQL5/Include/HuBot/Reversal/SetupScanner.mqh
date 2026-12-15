@@ -596,8 +596,10 @@ public:
       return(failed);
      }
 
-   //--- record the candidate (4.4): extreme, trigger, up to 8 story ids
-   bool RecordCandidate(const int idx, const datetime now)
+   //--- candidate data (4.4): extreme, trigger, up to 8 story ids.
+   //|  Fills the setup but keeps WATCHING; the facade commits with
+   //|  CommitCandidate once condition 5 (confidence) has passed.
+   bool RecordCandidateData(const int idx, const datetime now)
      {
       SHB_Setup s;
       if(!m_book.Get(idx, s) || s.state != HB_SS_WATCHING)
@@ -666,16 +668,31 @@ public:
       s.candidateExtreme     = extreme;
       s.candidateExtremeTime = now;
       s.extremeExtended      = false;
-      s.state                = HB_SS_CANDIDATE;
-      s.candidateTime        = now;
       s.lastUpdateTime       = now;
-      s.reasons             += " candidate";
+      m_book.Put(idx, s);
+      return(true);
+     }
+
+   //--- commit WATCHING -> CANDIDATE (called after condition 5 passes)
+   bool CommitCandidate(const int idx, const datetime now)
+     {
+      SHB_Setup s;
+      if(!m_book.Get(idx, s) || s.state != HB_SS_WATCHING)
+         return(false);
+      if(s.candidateExtremeTime == 0)
+         return(false);   // data not recorded yet
+      s.state         = HB_SS_CANDIDATE;
+      s.candidateTime = now;
+      s.lastUpdateTime = now;
+      s.reasons      += " candidate";
       m_book.Put(idx, s);
       if(m_log != NULL)
          m_log.Info("SETUP " + IntegerToString(s.id) + " WATCHING->CANDIDATE extreme="
                     + DoubleToString(s.candidateExtreme, 5)
                     + " trigger=" + DoubleToString(s.candidateTrigger, 5)
-                    + " stories=" + IntegerToString(s.supportingCount));
+                    + " stories=" + IntegerToString(s.supportingCount)
+                    + " pa=" + DoubleToString(s.paScore, 1)
+                    + " conf=" + DoubleToString(s.confidence, 1));
       return(true);
      }
 
