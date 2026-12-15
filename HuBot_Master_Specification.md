@@ -1,6 +1,6 @@
 # HuBot (Human-like Bot): Master Specification
 
-**Version 0.20 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN | Build: Part 1 BUILT (0.18), Part 2 BUILT (0.19), Part 3 BUILT (0.20), Parts 4-10 not built**
+**Version 0.21 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN | Build: Part 1 BUILT (0.18), Part 2 BUILT (0.19), Part 3 BUILT (0.20), Part 4 BUILT (0.21), Parts 5-10 not built**
 
 > This document is built gradually. Each new Part is appended in the same format. Always give the AI builder the **whole document** and tell it which Part to build.
 
@@ -1511,7 +1511,7 @@ Work is incremental: one new candle per timeframe per bar. Story detectors look 
 
 # PART 4: The Reversal Engine (State Machine and Real-vs-False Scoring)
 
-**Status:** defined in v0.7, revised in v0.8 (location robustness and graduated safety) | **Builds:** `CHB_ReversalSM` and its sub-modules | **Depends on:** Part 1 (all base modules), Part 2 (`StructureEngine`), Part 3 (`CandleReader`); calls the Part 5 aggregator through a fixed interface (stub until Part 5 exists)
+**Status:** BUILT in v0.21 - code complete (deliverables 1-10), reviewed line-by-line against this section; the MT5 compile and the 25 acceptance tests of 4.17 await the user's run | previously defined in v0.7, revised in v0.8 (location robustness and graduated safety) | **Builds:** `CHB_ReversalSM` and its sub-modules | **Depends on:** Part 1 (all base modules), Part 2 (`StructureEngine`), Part 3 (`CandleReader`); calls the Part 5 aggregator through a fixed interface (stub until Part 5 exists)
 
 **Builder rule for this Part:** build only the reversal engine. Do **not** build indicator internals (Part 5), the forecast (entry, SL, TP, lot, duration: Part 6) or order execution and trade management (Part 7). Part 4 decides **whether a real reversal exists, in which direction, and how confident HuBot is**. It never sends an order. Only the two inputs of section L exist (no other input), and no chart drawings.
 
@@ -3380,7 +3380,7 @@ The Part 7 Example A trade (BUY 0.32 lots at 1.08650, `S0 = 0.00218`, TP 1.08913
 | 1 | Technology and architecture | **Defined (this document); BUILT (0.18)** |
 | 2 | Multi-timeframe roles, swings, trend phase, zones, zone memory | **Defined (see PART 2); BUILT (0.19)** |
 | 3 | Candle language (metrics, single-candle and sequence reading) | **Defined (see PART 3); BUILT (0.20)** |
-| 4 | Reversal state machine and real-vs-false scoring | **Defined (see PART 4)** |
+| 4 | Reversal state machine and real-vs-false scoring | **Defined (see PART 4); BUILT (0.21)** |
 | 5 | Indicator layer: scoring, waits and caution (replaces vetoes) | **Defined (see PART 5)** |
 | 6 | Forecast engine, analog statistics, structure-based SL/TP/duration | **Defined (see PART 6)** |
 | 7 | Execution, risk manager (hard locks and account caution ladder per Part 4 section 4.7), trade management | **Defined (see PART 7)** |
