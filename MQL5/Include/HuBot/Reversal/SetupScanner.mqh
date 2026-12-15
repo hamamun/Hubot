@@ -107,7 +107,7 @@ private:
 
    //--- 4.3.5 break risk from how price arrives at the anchor
    double BreakRisk(const int dir, const bool isZone, const SHB_Zone &z,
-                    const double anchorMid)
+                    const double anchorMid, const datetime now)
      {
       double impulse = 0.0;
       SHB_Leg legs[64];
@@ -130,7 +130,7 @@ private:
       if(isZone)
         {
          int recent = 0;
-         datetime cut = TimeCurrent() - m_ptf[1].usedUpWindowBars * 60;
+         datetime cut = now - m_ptf[1].usedUpWindowBars * 60;
          for(int k = 0; k < z.touchCount && k < 8; k++)
             if(z.touches[k].time >= cut)
                recent++;
@@ -431,8 +431,8 @@ public:
      {
       if(lq == HB_LQ_NONE)
          return;                                   // WEAK / not eligible
-      if(AnchorTaken(kind, anchorId, dir))
-         return;                                   // rule 3: no duplicate
+      if(kind != HB_ANCHOR_PULLBACK && AnchorTaken(kind, anchorId, dir))
+         return;                                   // rule 3: no duplicate (bands: ClusterTaken)
       if(AnchorPaused(kind, anchorId, dir, now))
          return;                                   // rule 3: repeat-failure wait
       double mid = 0.5 * (lo + hi);
@@ -464,7 +464,7 @@ public:
          return;
       //--- place it (rule 4: slot limit / replacement)
       int slot = PlaceSetup(dir, (int)kind, anchorId, lo, hi, score, lq,
-                            BreakRisk(dir, isZone, zref, mid),
+                            BreakRisk(dir, isZone, zref, mid, now),
                             Clutter(anchorId, mid), now);
       if(slot < 0)
          return;
@@ -472,7 +472,7 @@ public:
       if(m_book.Get(slot, s))
         {
          s.locationQuality   = lq;
-         s.breakRisk         = BreakRisk(dir, isZone, zref, mid);
+         s.breakRisk         = BreakRisk(dir, isZone, zref, mid, now);
          s.clutter           = Clutter(anchorId, mid);
          s.riskMult          = HB_QualityRiskMult(lq);
          s.thresholdAdd      = HB_QualityAdd(lq);
@@ -494,7 +494,8 @@ public:
    //| 4.4 condition 1 / gate G1 location: a supporting story extreme   |
    //| inside the anchor band (poke outside, proximity inside)          |
    //+------------------------------------------------------------------+
-   bool AtLocation(const SHB_Setup &s, const double poke, const double prox)
+   bool AtLocation(const SHB_Setup &s, const double poke, const double prox,
+                  const datetime now)
      {
       SHB_Story tmp[32];
       for(int tfi = 0; tfi < 2; tfi++)
@@ -505,7 +506,7 @@ public:
            {
             if(tmp[i].direction != s.direction)
                continue;
-            if(tmp[i].completionTime != 0 && tmp[i].completionTime > TimeCurrent())
+            if(tmp[i].completionTime != 0 && tmp[i].completionTime > now)
                continue;
             double ext = tmp[i].invalidationPrice;
             bool inBand = (s.direction > 0)
@@ -559,10 +560,12 @@ public:
       //--- condition 1: a supporting story extreme at the location
       int    strongestIdx = -1;
       double strongestLegs = 0;
-      bool atLocation = AtLocation(s, poke, prox);
+      bool atLocation = AtLocation(s, poke, prox, now);
       for(int i = 0; i < nAll; i++)
         {
          if(all[i].direction != s.direction)
+            continue;
+         if(all[i].completionTime != 0 && all[i].completionTime > now)
             continue;
          double ext = all[i].invalidationPrice;
          bool inBand = (s.direction > 0)
@@ -629,6 +632,8 @@ public:
          for(int i = 0; i < n; i++)
            {
             if(tmp[i].direction != s.direction)
+               continue;
+            if(tmp[i].completionTime != 0 && tmp[i].completionTime > now)
                continue;
             double ext = tmp[i].invalidationPrice;
             bool inBand = (s.direction > 0)

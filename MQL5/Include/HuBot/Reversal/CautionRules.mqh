@@ -184,6 +184,15 @@ public:
       s.riskMult           = risk;
       s.confirmThresholdEff = m_p.confirmThreshold + add;
       s.lastUpdateTime     = now;
+      //--- replace any previous caution segment (bounded reasons string)
+      int pos = StringFind(s.reasons, " caution[");
+      if(pos >= 0)
+        {
+         int end = StringFind(s.reasons, "]", pos);
+         if(end >= 0)
+            s.reasons = StringSubstr(s.reasons, 0, pos)
+                        + StringSubstr(s.reasons, end + 1);
+        }
       if(parts != "")
          s.reasons += " caution[" + parts + " -> +" + IntegerToString(add)
                       + "/" + IntegerToString(extra) + "x" + DoubleToString(risk, 2) + "]";

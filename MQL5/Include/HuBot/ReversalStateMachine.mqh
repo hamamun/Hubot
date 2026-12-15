@@ -140,14 +140,16 @@ private:
          ENUM_TIMEFRAMES tf = (tfi == 0) ? PERIOD_M5 : PERIOD_M15;
          int n = m_candles.GetStories(tf, 4, tmp, 8);
          for(int i = 0; i < n; i++)
-            if(tmp[i].isSpike && tmp[i].firstBarTime >= now - 120)
+            if(tmp[i].isSpike
+               && tmp[i].firstBarTime >= now - PeriodSeconds(PERIOD_M15)
+               && tmp[i].firstBarTime <= now)
                return(true);
         }
       return(false);
      }
 
    //--- G1 location for a candidate (band poke/proximity as in 4.4)
-   bool SetupAtLocation(const SHB_Setup &s)
+   bool SetupAtLocation(const SHB_Setup &s, const datetime now)
      {
       int t = 0;
       double thick = m_cal.ZoneThickRef(Tfi(PERIOD_M15));
@@ -158,7 +160,7 @@ private:
          if(m_struct.GetZoneById(s.anchorId, z))
             poke = MathMax(z.penetrationHigh, thick);
         }
-      return(m_scanner.AtLocation(s, poke, prox));
+      return(m_scanner.AtLocation(s, poke, prox, now));
      }
 
    //--- refresh PA + IND + confidence for a setup (state unchanged)
@@ -335,7 +337,8 @@ private:
         {
          SHB_Candle prev;
          if(m_candles.GetCandle(PERIOD_M5, barShift + 1, prev))
-            if((long)bar.time - (long)prev.time > (long)p.maxBarGapPeriods * 60)
+            if((long)bar.time - (long)prev.time
+               > (long)p.maxBarGapPeriods * PeriodSeconds(PERIOD_M5))
               {
                for(int i = 0; i < m_book.Count(); i++)
                  {
@@ -424,8 +427,12 @@ private:
            {
             RefreshScores(idx, now, barShift);
             m_book.Get(idx, s);
+            //--- refresh P1..P5 + confirmLevel (uses the caution mask set above
+            //|  for the AGAINST_STRONG M15-main P1 rule)
+            m_proofs.UpdateProofs(idx, now, barShift);
+            m_book.Get(idx, s);
             //--- shadow: G1..G3 pass, base score reached, held by wait/caution
-            bool locOk = SetupAtLocation(s);
+            bool locOk = SetupAtLocation(s, now);
             string gwhy;
             bool g123 = m_proofs.Gates123(idx, locOk, now, gwhy);
             m_shadow.Consider(s, g123, s.confidence, now,
