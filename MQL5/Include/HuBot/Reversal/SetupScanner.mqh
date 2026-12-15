@@ -801,6 +801,74 @@ public:
         }
      }
 
+   //+------------------------------------------------------------------+
+   //| persistence (4.14): failure counters per anchor                  |
+   //+------------------------------------------------------------------+
+   bool SaveState(const int handle)
+     {
+      if(handle == INVALID_HANDLE)
+         return(false);
+      FileWriteString(handle, "fail.count=" + IntegerToString(m_failN) + "\n");
+      for(int i = 0; i < m_failN; i++)
+        {
+         string p = "fail." + IntegerToString(i) + ".";
+         FileWriteString(handle, p + "kind=" + IntegerToString(m_fail[i].kind) + "\n");
+         FileWriteString(handle, p + "anchor=" + IntegerToString(m_fail[i].anchorId) + "\n");
+         FileWriteString(handle, p + "dir=" + IntegerToString(m_fail[i].dir) + "\n");
+         FileWriteString(handle, p + "n=" + IntegerToString(m_fail[i].failCount) + "\n");
+         FileWriteString(handle, p + "last=" + IntegerToString((long)m_fail[i].lastFail) + "\n");
+         FileWriteString(handle, p + "pause=" + IntegerToString((long)m_fail[i].pauseUntil) + "\n");
+         FileWriteString(handle, p + "cool=" + IntegerToString((long)m_fail[i].cooldownUntil) + "\n");
+        }
+      return(true);
+     }
+
+   bool LoadState(const int handle, bool &foundFile)
+     {
+      foundFile = false;
+      if(handle == INVALID_HANDLE)
+         return(true);
+      //--- the caller rewinds the file per module; only fail.* keys are ours
+      while(!FileIsEnding(handle))
+        {
+         string line = FileReadString(handle);
+         if(StringLen(line) == 0)
+            continue;
+         int eq = StringFind(line, "=");
+         if(eq < 0)
+            continue;
+         string key = StringSubstr(line, 0, eq);
+         string val = StringSubstr(line, eq + 1);
+         if(key == "fail.count")
+           {
+            int n = (int)StringToInteger(val);
+            if(n < 0) n = 0;
+            if(n > HB_FAIL_LEDGER) n = HB_FAIL_LEDGER;
+            m_failN = n;
+            foundFile = true;
+           }
+         else if(StringFind(key, "fail.") == 0 && m_failN > 0)
+           {
+            string rest = StringSubstr(key, 5);
+            int dot = StringFind(rest, ".");
+            if(dot < 0)
+               continue;
+            int idx = (int)StringToInteger(StringSubstr(rest, 0, dot));
+            string f = StringSubstr(rest, dot + 1);
+            if(idx < 0 || idx >= m_failN)
+               continue;
+            if(f == "kind") m_fail[idx].kind = (int)StringToInteger(val);
+            else if(f == "anchor") m_fail[idx].anchorId = (int)StringToInteger(val);
+            else if(f == "dir") m_fail[idx].dir = (int)StringToInteger(val);
+            else if(f == "n") m_fail[idx].failCount = (int)StringToInteger(val);
+            else if(f == "last") m_fail[idx].lastFail = (datetime)StringToInteger(val);
+            else if(f == "pause") m_fail[idx].pauseUntil = (datetime)StringToInteger(val);
+            else if(f == "cool") m_fail[idx].cooldownUntil = (datetime)StringToInteger(val);
+           }
+        }
+      return(true);
+     }
+
    string QualityName(const ENUM_HB_LOC_QUALITY q) const
      {
       switch(q)
