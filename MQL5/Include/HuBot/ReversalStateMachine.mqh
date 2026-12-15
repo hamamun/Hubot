@@ -163,6 +163,15 @@ private:
       return(m_scanner.AtLocation(s, poke, prox, now));
      }
 
+   //--- tier from confidence (4.6): B 65-74, A 75-84, A+ >= 85
+   ENUM_HB_TIER TierOf(const double conf) const
+     {
+      if(conf >= m_p5.tierAPlusCutoff) return(HB_TIER_APLUS);
+      if(conf >= m_p5.tierACutoff)     return(HB_TIER_A);
+      if(conf >= m_p5.confirmThreshold) return(HB_TIER_B);
+      return(HB_TIER_NONE);
+     }
+
    //--- refresh PA + IND + confidence for a setup (state unchanged)
    void RefreshScores(const int idx, const datetime now, const int barShift)
      {
@@ -187,6 +196,7 @@ private:
          return;
       s.indScore    = ind.score;
       s.confidence  = m_p5.blendPA * s.paScore + m_p5.blendIND * ind.score;
+      s.tier        = TierOf(s.confidence);
       s.lastUpdateTime = now;
       m_book.Put(idx, s);
      }
@@ -259,6 +269,39 @@ private:
             return(true);
            }
         }
+      return(false);
+     }
+
+   //+---------------------------------------------------------------+
+   //| 4.3.1 band lapse: close beyond the 78.6% retracement or an M15 |
+   //| CHoCH against the trend kills an existing pullback setup      |
+   //+---------------------------------------------------------------+
+   bool PullbackLapsed(const SHB_Setup &s)
+     {
+      if(s.anchorKind != HB_ANCHOR_PULLBACK)
+         return(false);
+      //--- band width = (0.618 - 0.382) x amplitude -> recover the leg
+      double width = s.anchorUpper - s.anchorLower;
+      if(width <= 0)
+         return(false);
+      double amp      = width / (m_p5.fibHigh - m_p5.fibLow);
+      double endPrice = (s.direction > 0)
+                        ? s.anchorUpper + m_p5.fibLow * amp
+                        : s.anchorLower - m_p5.fibLow * amp;
+      SHB_Candle c;
+      if(m_candles.GetCandle(PERIOD_M5, 1, c))
+        {
+         if(s.direction > 0 && c.close < endPrice - m_p5.fibLapse * amp)
+            return(true);
+         if(s.direction < 0 && c.close > endPrice + m_p5.fibLapse * amp)
+            return(true);
+        }
+      //--- M15 CHoCH against the trend since the band was created
+      ENUM_HB_EVENT_TYPE against = (s.direction > 0) ? HB_EVT_CHOCH_DOWN : HB_EVT_CHOCH_UP;
+      SHB_StructEvent ev;
+      if(m_struct.GetLastEvent(PERIOD_M15, HB_LAYER_MAIN, against, ev)
+         && ev.time >= s.createdTime)
+         return(true);
       return(false);
      }
 
@@ -370,6 +413,18 @@ private:
          //--- during a replay, never touch setups restored from disk
          if(m_replay && idx < m_restoredN)
             continue;
+
+         //--- band lapse (4.3.1): the anchor itself is gone
+         if((s.state == HB_SS_WATCHING || s.state == HB_SS_CANDIDATE
+             || s.state == HB_SS_CONFIRMED)
+            && PullbackLapsed(s))
+           {
+            m_book.SetState(idx, HB_SS_INVALIDATED, now, "ANCHOR_LAPSED");
+            m_scanner.NoteInvalidation(s.direction, s.anchorKind, s.anchorId, now);
+            m_book.Get(idx, s);
+            Push(s, "INVALIDATED");
+            continue;
+           }
 
          //--- 4.9 invalidations (immediate)
          if(CheckInvalidation(idx, s, now, bar, buf))

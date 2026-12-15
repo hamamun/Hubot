@@ -621,6 +621,7 @@ public:
 
       //--- candidateExtreme: stories' invalidation prices + bar lows since touch
       double extreme = (s.direction > 0) ? 1e30 : -1e30;
+      datetime extremeTime = now;   // 4.4: time of the bar that set the extreme
       double maxPriorLegs = 0;
       int sn = 0;
       SHB_Story tmp[32];
@@ -641,8 +642,12 @@ public:
                           : (ext >= s.anchorLower - prox && ext <= s.anchorUpper + poke);
             if(!inBand)
                continue;
-            if(s.direction > 0) extreme = MathMin(extreme, ext);
-            else                extreme = MathMax(extreme, ext);
+            if((s.direction > 0 && ext < extreme) || (s.direction < 0 && ext > extreme))
+              {
+               extreme = ext;
+               extremeTime = (tmp[i].completionTime != 0)
+                             ? tmp[i].completionTime : tmp[i].firstBarTime;
+              }
             if(s.supportingCount < 8)
                s.supportingStoryIds[s.supportingCount++] = tmp[i].id;
             if(tmp[i].priorMoveLegs > maxPriorLegs)
@@ -672,13 +677,13 @@ public:
                        : (c.high >= s.anchorLower - poke);
          if(!touched)
             continue;
-         if(s.direction > 0) extreme = MathMin(extreme, c.low);
-         else                extreme = MathMax(extreme, c.high);
+         if(s.direction > 0 && c.low < extreme)  { extreme = c.low;  extremeTime = c.time; }
+         else if(s.direction < 0 && c.high > extreme) { extreme = c.high; extremeTime = c.time; }
         }
       if(extreme > 1e29 || extreme < -1e29 || sn == 0)
          return(false);
       s.candidateExtreme     = extreme;
-      s.candidateExtremeTime = now;
+      s.candidateExtremeTime = extremeTime;
       s.priorMoveLegs        = maxPriorLegs;
       s.extremeExtended      = false;
       s.lastUpdateTime       = now;
