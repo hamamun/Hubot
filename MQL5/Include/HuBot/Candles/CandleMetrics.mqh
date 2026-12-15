@@ -49,15 +49,18 @@ private:
       int have = (int)MathMin((double)n, (double)m_filled[t]);
       if(have <= 0)
          return(-1.0);
+      // MQL5 ArraySort takes no count argument: park the unused tail at
+      // DBL_MAX so it sorts after the `have` real values (IConfirmation)
+      ArrayInitialize(m_scratch, DBL_MAX);
       for(int k = 0; k < have; k++)
         {
          int slot = (int)(((m_head[t] - 1 - k) % m_cap[t] + m_cap[t]) % m_cap[t]);
-         const SHB_Candle &c = m_ring[t * HB_CANDLE_RING + slot];
+         const SHB_Candle c = m_ring[t * HB_CANDLE_RING + slot];
          if(field == 0)      m_scratch[k] = c.range;
          else if(field == 1) m_scratch[k] = c.body;
          else                m_scratch[k] = (double)c.tickVolume;
         }
-      ArraySort(m_scratch, have, 0, ASCEND);
+      ArraySort(m_scratch);
       if((have % 2) == 1)
          return(m_scratch[have / 2]);
       return(0.5 * (m_scratch[have / 2 - 1] + m_scratch[have / 2]));
@@ -68,7 +71,7 @@ private:
    //+---------------------------------------------------------------+
    void Build(const MqlRates &cur, const MqlRates &prev, const int t, SHB_Candle &out)
      {
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       out.time        = cur.time;
       out.tf          = m_data.Tf(t);
       out.open        = cur.open;

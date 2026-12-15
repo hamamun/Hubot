@@ -196,10 +196,11 @@ public:
          if(m_filled[t] >= HB_STORY_RING)
             break;   // ring full: oldest story drops out of the query window
          int slot = (int)(m_head[t] % HB_STORY_RING);
-         SHB_StoryRec &r = m_ring[t * HB_STORY_RING + slot];
+         SHB_StoryRec r;
          r.s    = stories[i];
          r.s.id = m_nextId++;
          r.seq  = m_seq[t];
+         m_ring[t * HB_STORY_RING + slot] = r;
          m_head[t]++;
          m_filled[t]++;
          //--- counters
@@ -230,11 +231,11 @@ public:
             for(int k = 0; k < m_filled[t]; k++)
               {
                int sk = (int)(((m_head[t] - 1 - k) % HB_STORY_RING + HB_STORY_RING) % HB_STORY_RING);
-               SHB_StoryRec &o = m_ring[t * HB_STORY_RING + sk];
+               int oi = t * HB_STORY_RING + sk;
                //--- same direction, still pending, and not the displacement itself
-               if(o.s.id != r.s.id && o.s.followStatus == HB_FOLLOW_PENDING
-                  && o.s.direction == r.s.direction)
-                  Resolve(o, HB_FOLLOW_CONFIRMED, r.s.completionTime,
+               if(m_ring[oi].s.id != r.s.id && m_ring[oi].s.followStatus == HB_FOLLOW_PENDING
+                  && m_ring[oi].s.direction == r.s.direction)
+                  Resolve(m_ring[oi], HB_FOLLOW_CONFIRMED, r.s.completionTime,
                           MathMin(1.0, r.s.strength), t);
               }
            }
@@ -245,14 +246,14 @@ public:
       bool haveC = m_metrics.GetCandle(t, 1, c1);
       double buf    = BreakBuffer(t);
       double medLeg = m_cal.MedLegAmp(t);
-      const SHB_Params &p = m_ptf[t];
+      const SHB_Params p = m_ptf[t];
       for(int k = 0; k < m_filled[t]; k++)
         {
          int sk = (int)(((m_head[t] - 1 - k) % HB_STORY_RING + HB_STORY_RING) % HB_STORY_RING);
-         SHB_StoryRec &r = m_ring[t * HB_STORY_RING + sk];
-         if(r.s.followStatus != HB_FOLLOW_PENDING)
+         int ri = t * HB_STORY_RING + sk;
+         if(m_ring[ri].s.followStatus != HB_FOLLOW_PENDING)
             continue;
-         long age = m_seq[t] - r.seq;
+         long age = m_seq[t] - m_ring[ri].seq;
          if(age <= 0)
             continue;   // completed on this very bar: its close cannot beat its own trigger
          if(!haveC)
@@ -261,27 +262,27 @@ public:
          //|  within FollowWindowBars closed bars - never later)
          if(age > p.followWindowBars)
            {
-            Resolve(r, HB_FOLLOW_EXPIRED, c1.time, 0.0, t);
+            Resolve(m_ring[ri], HB_FOLLOW_EXPIRED, c1.time, 0.0, t);
             continue;
            }
          bool confirmed, failed;
-         if(r.s.direction > 0)
+         if(m_ring[ri].s.direction > 0)
            {
-            confirmed = (c1.close >= r.s.triggerPrice + buf);
-            failed    = (c1.close <= r.s.invalidationPrice - buf);
+            confirmed = (c1.close >= m_ring[ri].s.triggerPrice + buf);
+            failed    = (c1.close <= m_ring[ri].s.invalidationPrice - buf);
            }
          else
            {
-            confirmed = (c1.close <= r.s.triggerPrice - buf);
-            failed    = (c1.close >= r.s.invalidationPrice + buf);
+            confirmed = (c1.close <= m_ring[ri].s.triggerPrice - buf);
+            failed    = (c1.close >= m_ring[ri].s.invalidationPrice + buf);
            }
          if(confirmed)
            {
-            double away = (medLeg > 0.0 ? MathAbs(c1.close - r.s.triggerPrice) / medLeg : 1.0);
-            Resolve(r, HB_FOLLOW_CONFIRMED, c1.time, MathMin(1.0, away), t);
+            double away = (medLeg > 0.0 ? MathAbs(c1.close - m_ring[ri].s.triggerPrice) / medLeg : 1.0);
+            Resolve(m_ring[ri], HB_FOLLOW_CONFIRMED, c1.time, MathMin(1.0, away), t);
            }
          else if(failed)
-            Resolve(r, HB_FOLLOW_FAILED, c1.time, 0.0, t);
+            Resolve(m_ring[ri], HB_FOLLOW_FAILED, c1.time, 0.0, t);
         }
      }
 
@@ -303,7 +304,7 @@ public:
       for(int k = 0; k < m_filled[t] && n < maxCount; k++)
         {
          int sk = (int)(((m_head[t] - 1 - k) % HB_STORY_RING + HB_STORY_RING) % HB_STORY_RING);
-         const SHB_StoryRec &r = m_ring[t * HB_STORY_RING + sk];
+         const SHB_StoryRec r = m_ring[t * HB_STORY_RING + sk];
          long age = m_seq[t] - r.seq;
          if(age < 0)
             age = 0;
@@ -321,7 +322,7 @@ public:
       for(int k = 0; k < m_filled[t]; k++)
         {
          int sk = (int)(((m_head[t] - 1 - k) % HB_STORY_RING + HB_STORY_RING) % HB_STORY_RING);
-         SHB_StoryRec &r = m_ring[t * HB_STORY_RING + sk];
+         SHB_StoryRec r = m_ring[t * HB_STORY_RING + sk];
          if(r.s.id == id)
            {
             long age = m_seq[t] - r.seq;
@@ -337,7 +338,7 @@ public:
          for(int k = 0; k < m_filled[t]; k++)
            {
             int sk = (int)(((m_head[t] - 1 - k) % HB_STORY_RING + HB_STORY_RING) % HB_STORY_RING);
-            SHB_StoryRec &r = m_ring[t * HB_STORY_RING + sk];
+            SHB_StoryRec r = m_ring[t * HB_STORY_RING + sk];
             if(r.s.id == id)
               {
                out = r.s;

@@ -68,7 +68,7 @@ private:
    void PushEvidence(const SHB_Evidence &ev, const datetime when, const int t)
      {
       int slot = (int)(m_evqHead % HB_CANDLE_EVQ);
-      SHB_CandleCsvEvent &e = m_evq[slot];
+      SHB_CandleCsvEvent e;
       e.kind            = HB_CANDLE_EV_KIND_EVIDENCE;
       e.time            = when;
       e.tfIdx           = t;
@@ -89,6 +89,7 @@ private:
       e.evExhTerm       = ev.exhaustionTerm;
       e.evSweepTerm     = ev.sweepLevelTerm;
       e.reasons         = ev.reasons;
+      m_evq[slot] = e;
       m_evqHead++;
       if(m_evqCount < HB_CANDLE_EVQ)
          m_evqCount++;
