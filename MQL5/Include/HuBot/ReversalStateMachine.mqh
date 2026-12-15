@@ -114,6 +114,21 @@ private:
       for(int b = 0; b < 8; b++)
          if((s.cautionMask & (1 << b)) != 0)
             m_fCautHit[b]++;
+      //--- 4.15: every state change goes to the Experts log
+      //|  (time is the log stamp; format: dir event, id, anchor, scores, reason)
+      if(m_log != NULL)
+        {
+         string why = "";
+         if(ev == "EXPIRED" || ev == "INVALIDATED" || ev == "CLOSED")
+            why = " : " + s.endReason;
+         m_log.Info("REV " + (s.direction > 0 ? "BUY " : "SELL ") + ev
+                    + " id=" + IntegerToString(s.id)
+                    + " anchor=" + IntegerToString(s.anchorId)
+                    + " conf=" + DoubleToString(s.confidence, 1)
+                    + " (PA " + DoubleToString(s.paScore, 1)
+                    + ", IND " + DoubleToString(s.indScore, 1) + ")"
+                    + why + (s.reasons != "" ? " | " + s.reasons : ""));
+        }
       //--- replay state changes are not decisions (D48); the HISTORICAL
       //|  expiry is the exception - the audit trail for no-trade-on-past
       if(m_replay && !(ev == "EXPIRED" && s.endReason == "HISTORICAL"))
