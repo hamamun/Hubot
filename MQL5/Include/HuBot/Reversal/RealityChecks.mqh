@@ -96,7 +96,7 @@ private:
 
    //--- C5 follow term (4.5): confirmed supporting stories or a
    //|  same-direction DISPLACEMENT, best followStrength
-   double FollowTerm(const SHB_Setup &s)
+   double FollowTerm(const SHB_Setup &s, const datetime now)
      {
       double best = 0.0;
       SHB_Story tmp[32];
@@ -108,6 +108,8 @@ private:
            {
             if(tmp[i].direction != s.direction)
                continue;
+            if(tmp[i].completionTime != 0 && tmp[i].completionTime > now)
+               continue;
             if(tmp[i].followStatus == HB_FOLLOW_CONFIRMED && tmp[i].followStrength > best)
                best = tmp[i].followStrength;
             if(tmp[i].type == HB_ST_DISPLACEMENT && tmp[i].followStrength > best)
@@ -118,7 +120,7 @@ private:
      }
 
    //--- C5 speed term (4.5): moved-away distance x reaction speed
-   double SpeedTerm(const SHB_Setup &s, const datetime now)
+   double SpeedTerm(const SHB_Setup &s, const datetime now, const int barShift = 1)
      {
       if(s.candidateExtremeTime == 0)
          return(0.0);
@@ -126,7 +128,7 @@ private:
       if(barsSince < 1)
          barsSince = 1;
       double bestClose = s.candidateExtreme;
-      for(int shift = 1; shift <= 96; shift++)
+      for(int shift = barShift; shift < barShift + 96; shift++)
         {
          SHB_Candle c;
          if(!m_candles.GetCandle(PERIOD_M5, shift, c))
@@ -216,7 +218,7 @@ public:
    //+------------------------------------------------------------------+
    //| Evaluate: compute c1..c7, PA and the check rows for one setup    |
    //+------------------------------------------------------------------+
-   bool Evaluate(const int idx, const datetime now)
+   bool Evaluate(const int idx, const datetime now, const int barShift = 1)
      {
       SHB_Setup s;
       if(!m_book.Get(idx, s))
@@ -256,8 +258,8 @@ public:
       note[3] = "evt=" + DoubleToString(c[3], 1);
 
       //--- C5 follow-through and speed (12)
-      double follow = FollowTerm(s);
-      double speed  = SpeedTerm(s, now);
+      double follow = FollowTerm(s, now);
+      double speed  = SpeedTerm(s, now, barShift);
       c[4] = HB_Clamp01(0.5 * follow + 0.5 * speed);
       note[4] = "follow=" + DoubleToString(follow, 2)
                 + " spd=" + DoubleToString(speed, 2);
@@ -306,7 +308,7 @@ public:
    //| UpdateRetest: the retest definition of section 4.5, per closed   |
    //| M5 bar. Returns 0 = nothing, 1 = held, 2 = failed (invalidates)  |
    //+------------------------------------------------------------------+
-   int UpdateRetest(const int idx, const datetime now)
+   int UpdateRetest(const int idx, const datetime now, const int barShift = 1)
      {
       if(idx < 0 || idx >= HB_MAX_SETUPS)
          return(0);
@@ -328,7 +330,7 @@ public:
          return(0);               // window over: C6 stays 0
 
       SHB_Candle c;
-      if(!m_candles.GetCandle(PERIOD_M5, 1, c))
+      if(!m_candles.GetCandle(PERIOD_M5, barShift, c))
          return(0);
       double buf  = BreakBuffer(PERIOD_M5);
       double prox = m_ptf[0].retestProximityMult * m_cal.ZoneThickRef(Tfi(PERIOD_M5));

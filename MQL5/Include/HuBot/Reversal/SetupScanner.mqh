@@ -348,7 +348,7 @@ public:
    //+------------------------------------------------------------------+
    //| Scan: create WATCHING setups from qualified anchors (4.3.2)      |
    //+------------------------------------------------------------------+
-   void Scan(const datetime now)
+   void Scan(const datetime now, const int barShift = 1)
      {
       SHB_Zone zones[64];
       int nz = m_struct.GetZones(-DBL_MAX, DBL_MAX, 0.0, zones);
@@ -372,7 +372,7 @@ public:
             if(dir < 0 && zones[i].role == HB_ROLE_SUPPORT)     continue;
             TryCreate(dir, HB_ANCHOR_ZONE, zones[i].id,
                       zones[i].lower, zones[i].upper, zones[i].score,
-                      ZoneQuality(zones[i], down), now, true, zones[i]);
+                      ZoneQuality(zones[i], down), now, true, zones[i], barShift);
            }
         }
 
@@ -399,7 +399,7 @@ public:
             TryCreate(dir, HB_ANCHOR_SWING, sw[i].id,
                       MathMin(sw[i].price, sw[i].bodyEdge),
                       MathMax(sw[i].price, sw[i].bodyEdge),
-                      sw[i].amplitudeFromPrev, lq, now, false, hit);
+                      sw[i].amplitudeFromPrev, lq, now, false, hit, barShift);
            }
         }
 
@@ -419,7 +419,7 @@ public:
          if(overZone)
             continue;    // handled by the zone loop (confluence noted at C7)
          TryCreate(dir, HB_ANCHOR_PULLBACK, -1, lo, hi,
-                   amp, HB_LQ_SOFT, now, false, ov);
+                   amp, HB_LQ_SOFT, now, false, ov, barShift);
         }
      }
 
@@ -427,7 +427,7 @@ public:
    void TryCreate(const int dir, const ENUM_HB_ANCHOR_KIND kind, const int anchorId,
                   const double lo, const double hi, const double score,
                   const ENUM_HB_LOC_QUALITY lq, const datetime now,
-                  const bool isZone, const SHB_Zone &zref)
+                  const bool isZone, const SHB_Zone &zref, const int barShift = 1)
      {
       if(lq == HB_LQ_NONE)
          return;                                   // WEAK / not eligible
@@ -449,7 +449,7 @@ public:
         }
       //--- condition 1: close on the approach side within ApproachDistance
       SHB_Candle c;
-      if(!m_candles.GetCandle(PERIOD_M5, 1, c))
+      if(!m_candles.GetCandle(PERIOD_M5, barShift, c))
          return;
       int t = 0;
       double approach = m_ptf[t].approachDistanceLegs * m_cal.MedLegAmp(Tfi(PERIOD_M15));
@@ -491,6 +491,34 @@ public:
      }
 
    //+------------------------------------------------------------------+
+   //| 4.4 condition 1 / gate G1 location: a supporting story extreme   |
+   //| inside the anchor band (poke outside, proximity inside)          |
+   //+------------------------------------------------------------------+
+   bool AtLocation(const SHB_Setup &s, const double poke, const double prox)
+     {
+      SHB_Story tmp[32];
+      for(int tfi = 0; tfi < 2; tfi++)
+        {
+         ENUM_TIMEFRAMES tf = (tfi == 0) ? PERIOD_M15 : PERIOD_M5;
+         int n = m_candles.GetStories(tf, m_ptf[0].confirmWindowBars, tmp, 32);
+         for(int i = 0; i < n; i++)
+           {
+            if(tmp[i].direction != s.direction)
+               continue;
+            if(tmp[i].completionTime != 0 && tmp[i].completionTime > TimeCurrent())
+               continue;
+            double ext = tmp[i].invalidationPrice;
+            bool inBand = (s.direction > 0)
+                          ? (ext >= s.anchorLower - poke && ext <= s.anchorUpper + prox)
+                          : (ext >= s.anchorLower - prox && ext <= s.anchorUpper + poke);
+            if(inBand)
+               return(true);
+           }
+        }
+      return(false);
+     }
+
+   //+------------------------------------------------------------------+
    //| WATCHING -> CANDIDATE conditions 1-4 (4.4); condition 5 is the   |
    //| confidence check, evaluated by the facade with the blended score |
    //| returns a mask of FAILED conditions (0 = all four pass)          |
@@ -529,21 +557,19 @@ public:
          poke = AllowedPoke(z, false, t);
 
       //--- condition 1: a supporting story extreme at the location
-      bool atLocation = false;
       int    strongestIdx = -1;
       double strongestLegs = 0;
+      bool atLocation = AtLocation(s, poke, prox);
       for(int i = 0; i < nAll; i++)
         {
          if(all[i].direction != s.direction)
             continue;
-         double ext = (s.direction > 0) ? all[i].invalidationPrice
-                                        : all[i].invalidationPrice;
+         double ext = all[i].invalidationPrice;
          bool inBand = (s.direction > 0)
                       ? (ext >= s.anchorLower - poke && ext <= s.anchorUpper + prox)
                       : (ext >= s.anchorLower - prox && ext <= s.anchorUpper + poke);
          if(!inBand)
             continue;
-         atLocation = true;
          if(all[i].priorMoveLegs > strongestLegs)
            { strongestLegs = all[i].priorMoveLegs; strongestIdx = i; }
         }
@@ -577,7 +603,7 @@ public:
    //--- candidate data (4.4): extreme, trigger, up to 8 story ids.
    //|  Fills the setup but keeps WATCHING; the facade commits with
    //|  CommitCandidate once condition 5 (confidence) has passed.
-   bool RecordCandidateData(const int idx, const datetime now)
+   bool RecordCandidateData(const int idx, const datetime now, const int barShift = 1)
      {
       SHB_Setup s;
       if(!m_book.Get(idx, s) || s.state != HB_SS_WATCHING)
@@ -629,7 +655,7 @@ public:
            }
         }
       //--- plus the bar lows/highs since price first touched the anchor
-      for(int shift = 1; shift <= 96; shift++)
+      for(int shift = barShift; shift < barShift + 96; shift++)
         {
          SHB_Candle c;
          if(!m_candles.GetCandle(PERIOD_M5, shift, c))
@@ -680,10 +706,10 @@ public:
 
    //--- while CANDIDATE: wick extends the extreme, a close beyond by
    //|  BreakBuffer(M5) invalidates (4.4 end + 4.9 first rule)
-   void UpdateExtremes(const datetime now)
+   void UpdateExtremes(const datetime now, const int barShift = 1)
      {
       SHB_Candle c;
-      if(!m_candles.GetCandle(PERIOD_M5, 1, c))
+      if(!m_candles.GetCandle(PERIOD_M5, barShift, c))
          return;
       double buf = BreakBuffer(PERIOD_M5);
       for(int i = 0; i < m_book.Count(); i++)

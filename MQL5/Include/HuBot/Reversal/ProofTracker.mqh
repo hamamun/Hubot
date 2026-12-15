@@ -94,7 +94,7 @@ private:
      }
 
    //--- P2: a completed supporting story, or a same-dir DISPLACEMENT
-   bool FindP2(const SHB_Setup &s)
+   bool FindP2(const SHB_Setup &s, const datetime now)
      {
       SHB_Story tmp[32];
       for(int tfi = 0; tfi < 2; tfi++)
@@ -105,7 +105,7 @@ private:
            {
             if(tmp[i].direction != s.direction)
                continue;
-            if(tmp[i].completionTime != 0 && tmp[i].completionTime <= TimeCurrent())
+            if(tmp[i].completionTime != 0 && tmp[i].completionTime <= now)
                return(true);
             if(tmp[i].type == HB_ST_DISPLACEMENT)
                return(true);
@@ -138,7 +138,7 @@ private:
 
    //--- P5: favorable close - extreme >= ReactionMinLegs x median leg,
    //|  within ReactionBars M5 bars of the extreme (4.8)
-   bool FindP5(const SHB_Setup &s, const datetime now)
+   bool FindP5(const SHB_Setup &s, const datetime now, const int barShift)
      {
       if(s.candidateExtremeTime == 0)
          return(false);
@@ -148,7 +148,7 @@ private:
       double medLeg = m_cal.MedLegAmp(Tfi(PERIOD_M15));
       double need   = m_ptf[0].reactionMinLegs * medLeg;
       double bestClose = s.candidateExtreme;
-      for(int shift = 1; shift <= 96; shift++)
+      for(int shift = barShift; shift < barShift + 96; shift++)
         {
          SHB_Candle c;
          if(!m_candles.GetCandle(PERIOD_M5, shift, c))
@@ -189,7 +189,7 @@ public:
    //+------------------------------------------------------------------+
    //| UpdateProofs: refresh proofMask + confirmLevel for one setup     |
    //+------------------------------------------------------------------+
-   void UpdateProofs(const int idx, const datetime now)
+   void UpdateProofs(const int idx, const datetime now, const int barShift = 1)
      {
       SHB_Setup s;
       if(!m_book.Get(idx, s))
@@ -204,13 +204,13 @@ public:
          mask |= HB_PROOF_STRUCTURE;
          s.confirmLevel = level;
         }
-      if(FindP2(s))
+      if(FindP2(s, now))
          mask |= HB_PROOF_FOLLOW;
       if(FindP3(s))
          mask |= HB_PROOF_HIGHERLOW;
       if(s.retestDone && s.retestHeld)
          mask |= HB_PROOF_RETEST;
-      if(FindP5(s, now))
+      if(FindP5(s, now, barShift))
          mask |= HB_PROOF_REACTION;
       s.proofMask     = mask;
       s.lastUpdateTime = now;
@@ -222,7 +222,7 @@ public:
    //| (4.4 condition 1); confidence and caution are already on the     |
    //| setup. Returns false with a reason when any gate fails.          |
    //+------------------------------------------------------------------+
-   bool GatesPass(const int idx, const bool locationOk, const datetime now,
+   bool Gates123(const int idx, const bool locationOk, const datetime now,
                   string &why)
      {
       SHB_Setup s;
@@ -275,13 +275,26 @@ public:
         { why = "G3 proofs " + IntegerToString(others) + "/needed "
                 + IntegerToString(1 + s.extraProofs); return(false); }
 
-      //--- G4: score and waits
+      why = "G1-G3 pass";
+      return(true);
+     }
+
+   //+------------------------------------------------------------------+
+   //| G4 (score and waits) plus G1..G3                                  |
+   //+------------------------------------------------------------------+
+   bool GatesPass(const int idx, const bool locationOk, const datetime now,
+                  string &why)
+     {
+      if(!Gates123(idx, locationOk, now, why))
+         return(false);
+      SHB_Setup s;
+      if(!m_book.Get(idx, s))
+        { why = "no setup"; return(false); }
       if(s.waitMask != 0)
         { why = "G4 wait " + IntegerToString(s.waitMask); return(false); }
       if(s.confidence < s.confirmThresholdEff)
         { why = "G4 conf " + DoubleToString(s.confidence, 1) + "/needed "
                 + DoubleToString(s.confirmThresholdEff, 1); return(false); }
-
       why = "all gates pass";
       return(true);
      }
