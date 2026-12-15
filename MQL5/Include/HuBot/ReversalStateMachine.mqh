@@ -88,15 +88,9 @@ private:
 
    void Push(const SHB_Setup &s, const string ev)
      {
-      int slot;
-      if(m_decN < HB_DEC_SLOTS)
-         slot = m_decN++;
-      else
-         slot = 0;   // ring: oldest decision row dropped (documented)
-      m_dec[slot] = s;
-      m_decEv[slot] = ev;
-      //--- funnel bookkeeping
-      if(ev == "CANDIDATE") m_fW2C++;
+      //--- funnel bookkeeping covers the whole run (replay + live)
+      if(ev == "WATCHING") m_fCreated++;
+      else if(ev == "CANDIDATE") m_fW2C++;
       else if(ev == "CONFIRMED") m_fC2F++;
       else if(ev == "EXPIRED")
         {
@@ -120,6 +114,17 @@ private:
       for(int b = 0; b < 8; b++)
          if((s.cautionMask & (1 << b)) != 0)
             m_fCautHit[b]++;
+      //--- replay state changes are not decisions (D48); the HISTORICAL
+      //|  expiry is the exception - the audit trail for no-trade-on-past
+      if(m_replay && !(ev == "EXPIRED" && s.endReason == "HISTORICAL"))
+         return;
+      int slot;
+      if(m_decN < HB_DEC_SLOTS)
+         slot = m_decN++;
+      else
+         slot = 0;   // ring: oldest decision row dropped (documented)
+      m_dec[slot] = s;
+      m_decEv[slot] = ev;
      }
 
    //--- last closed M5 bar time
@@ -400,6 +405,20 @@ private:
 
       //--- anchors -> new WATCHING setups (4.3.2) and W4 pauses
       m_scanner.Scan(now, barShift);
+      //--- decision rows for state changes fired inside Scan (4.15):
+      //|  WATCHING creation and the replaced-lower-score EXPIRED
+      for(int e = 0; e < m_scanner.EventCount(); e++)
+        {
+         int eid = 0;
+         string eev;
+         if(m_scanner.GetEvent(e, eid, eev))
+           {
+            int j = m_book.FindById(eid);
+            SHB_Setup g;
+            if(j >= 0 && m_book.Get(j, g))
+               Push(g, eev);
+           }
+        }
       m_scanner.ApplyPauses(now);
 
       //--- per-setup evaluation
