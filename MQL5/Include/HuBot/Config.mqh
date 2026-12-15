@@ -701,4 +701,108 @@ struct SHB_Evidence
    string   reasons;
 };
 
+//--- Part 4: reversal engine - states, anchors, checks (4.11) -------------
+enum ENUM_HB_SETUP_STATE { HB_SS_WATCHING = 0, HB_SS_CANDIDATE, HB_SS_CONFIRMED, HB_SS_ACTIVE,
+                           HB_SS_INVALIDATED, HB_SS_EXPIRED, HB_SS_CLOSED };
+enum ENUM_HB_ANCHOR_KIND   { HB_ANCHOR_ZONE = 0, HB_ANCHOR_SWING, HB_ANCHOR_PULLBACK };
+enum ENUM_HB_LOC_QUALITY   { HB_LQ_NONE = 0, HB_LQ_SOFT, HB_LQ_NORMAL, HB_LQ_STRONG, HB_LQ_MAJOR };
+enum ENUM_HB_TIER          { HB_TIER_NONE = 0, HB_TIER_B, HB_TIER_A, HB_TIER_APLUS };
+enum ENUM_HB_CHECK_RESULT  { HB_CHK_NA = 0, HB_CHK_FAIL, HB_CHK_PARTIAL, HB_CHK_PASS };
+
+//--- waits (temporary, never cancel a setup)
+#define HB_WAIT_SPIKE         1
+#define HB_WAIT_NEWS          2
+#define HB_WAIT_CONFLICT      4
+#define HB_WAIT_REPEAT_FAIL   8
+#define HB_WAIT_INDICATOR     16
+
+//--- caution factors (graduated; see the caution ledger, section 4.7.3)
+#define HB_CAUTION_ALIGN_STRONG 1
+#define HB_CAUTION_ALIGN        2
+#define HB_CAUTION_LOCATION     4
+#define HB_CAUTION_BREAKRISK    8
+#define HB_CAUTION_CLUTTER      16
+#define HB_CAUTION_FAILURE      32
+#define HB_CAUTION_INDICATOR    64
+#define HB_CAUTION_ACCOUNT      128
+
+#define HB_PROOF_STRUCTURE   1   // P1
+#define HB_PROOF_FOLLOW      2   // P2
+#define HB_PROOF_HIGHERLOW   4   // P3
+#define HB_PROOF_RETEST      8   // P4
+#define HB_PROOF_REACTION    16  // P5
+
+struct SHB_Caution
+  {
+   int    thresholdAdd;
+   double riskMult;
+   string reasons;
+  };
+
+struct SHB_RealityCheck
+  {
+   string name;
+   ENUM_HB_CHECK_RESULT result;
+   double points, maxPoints;
+   string note;
+  };
+
+//+------------------------------------------------------------------+
+//| Part 4 section 4.6 - indicator layer interface (stub until P.5)  |
+//+------------------------------------------------------------------+
+struct SHB_IndicatorResult
+  {
+   double score;        // 0..100, 50 = neutral, above 50 supports the direction
+   int    waitMask;     // HB_WAIT_* bits (only abnormal conditions)
+   int    thresholdAdd; // caution: points added to the confirm threshold (0 = none)
+   double riskMult;     // caution: 1.0 = none
+   string reasons;      // why (for logs)
+   string breakdown;    // text for logs
+   double s[7];         // Part 5: the seven indicator scores (-1..+1)
+   int    supportCount; // Part 5: indicators with s >= +0.3
+   int    opposeCount;  // Part 5: indicators with s <= -0.3
+   int    naMask;       // Part 5: bit i set if indicator i was not applicable
+  };
+
+struct SHB_Setup
+  {
+   int      id;
+   int      direction;                 // +1 buy reversal, -1 sell reversal
+   ENUM_HB_SETUP_STATE state;
+   bool     historical;                // reached CONFIRMED during replay: never executable
+   ENUM_HB_ANCHOR_KIND anchorKind;
+   int      anchorId;                  // zone id or swing id
+   double   anchorLower, anchorUpper, anchorScore;
+   datetime createdTime, candidateTime, confirmTime, endTime, lastUpdateTime, waitUntilTime;
+   double   candidateExtreme;          // stop reference for Part 6
+   datetime candidateExtremeTime;
+   bool     extremeExtended;
+   double   candidateTrigger;
+   double   confirmLevel;              // level broken by the structure proof
+   bool     retestDone, retestHeld;
+   int      proofMask, waitMask, cautionMask;
+   double   comp[7];                   // c1..c7 (0..1)
+   double   paScore, indScore, confidence;
+   ENUM_HB_TIER tier;
+   int      supportingStoryIds[8];
+   int      supportingCount;
+   ENUM_HB_ALIGNMENT      alignment;
+   ENUM_HB_REVERSAL_CLASS reversalClass;
+   double   priorMoveLegs;
+   bool     oppositeToActive;
+   ENUM_HB_LOC_QUALITY locationQuality;
+   double   breakRisk;                 // 0..1
+   int      clutter;
+   int      thresholdAdd;              // clamped sum of caution points
+   int      extraProofs;               // 0..2
+   double   riskMult;                  // 0.25..1.0, applied by Parts 6 and 7
+   double   confirmThresholdEff;       // ConfirmThreshold + thresholdAdd
+   SHB_RealityCheck checks[12];
+   int      checkCount;
+   ulong    ticket;                    // set by MarkActive
+   double   resultR;                   // set by MarkClosed
+   string   endReason;
+   string   reasons;                   // human-readable explanation
+  };
+
 #endif // HUBOT_CONFIG_MQH
