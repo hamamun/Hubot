@@ -261,3 +261,69 @@ Location quality table (4.3.4): MAJOR / STRONG / NORMAL / SOFT -> confirm thresh
 Caution ledger (4.7.3): AGAINST_STRONG +15/+1 proof (P1 must be M15 main)/0.50; AGAINST +8/0/0.75; break risk >= 0.7 +5/0/1.00; clutter >= 3 +5/0/1.00; first failure +10/0/1.00. Combining: thresholdAdd = clamp(sum, -3, 20), extraProofs = min(sum, 2), riskMult = max(product, 0.25).
 
 Shadow audit (4.7.5): win +1.5R, loss -1.0R, window 48 M5 bars (fields registered above). Decision guide: >50% win rate at 30+ samples = block too hard, <35% = protective (J).
+
+## Part 5 - indicator layer (section 5.13)
+
+ATR wait rank uses the existing `spikeWaitRank` (0.995, 0.99 METAL/CRYPTO); indicator ring depth is the compile-time `HB_IND_RING` (300 = IndBufferBars); ATR/EMA/RSI/BB/KC/ER periods and z-score/RSIDiv lookbacks are existing Part 1/3 fields.
+
+| name | value | tag | module | purpose |
+|---|---|---|---|---|
+| rsiDivMin | 3 | J | Conf_RSIDiv | RsiDivMin points |
+| atrRankDead | 0.15 | J | Conf_Volatility | dead-market rank |
+| atrRankHigh | 0.85 | J | Conf_Volatility | high-vol rank |
+| atrRankCaution | 0.97 | J | Conf_Volatility | vol caution rank |
+| atrPeakFalling | 0.90 | J | Conf_Volatility | peak-falling ratio |
+| atrPeakRising | 0.97 | J | Conf_Volatility | still-rising ratio |
+| emaPullbackMaxLegs | 1.0 | J | Conf_EMA | pullback proximity legs |
+| ema200MaxLegs | 0.5 | J | Conf_EMA | EMA200 proximity legs |
+| emaSlopeRank | 0.75 | J | Conf_EMA | against-slope rank |
+| zStretchLo | 1.0 | J | Conf_ZScore | stretch lower bound |
+| zStretchHi | 3.0 | J | Conf_ZScore | stretch upper bound |
+| zChase | 2.5 | J | Conf_ZScore | chase bound |
+| zMixM15 | 0.6 | J | Conf_ZScore | M15 weight (M5 = 1-x) |
+| regimeTrendLo | 0.3 | J | Conf_Regime | counter-trend ER lo |
+| regimeTrendHi | 0.9 | J | Conf_Regime | counter-trend ER hi |
+| regimeRangeLo | 0.2 | J | Conf_Regime | range-fade ER lo |
+| regimeRangeHi | 0.6 | J | Conf_Regime | range-fade ER hi |
+| regimeLowRank | 0.2 | J | Conf_Regime | doubtful-trend rank |
+| regimeCautionRank | 0.9 | J | Conf_Regime | clean-trend caution rank |
+| relVolSpikeLo | 1.3 | J | Conf_RelVolume | spike norm lo |
+| relVolSpikeHi | 3.0 | J | Conf_RelVolume | spike norm hi |
+| relVolDryLo | 0.5 | J | Conf_RelVolume | dry-up norm lo |
+| relVolDryHi | 0.9 | J | Conf_RelVolume | dry-up norm hi |
+| relVolFollowLo | 1.0 | J | Conf_RelVolume | follow norm lo |
+| relVolFollowHi | 2.0 | J | Conf_RelVolume | follow norm hi |
+| relVolPressLo | 1.5 | J | Conf_RelVolume | pressure norm lo |
+| relVolPressHi | 3.0 | J | Conf_RelVolume | pressure norm hi |
+| relVolWSpike | 0.40 | J | Conf_RelVolume | spike term weight |
+| relVolWDry | 0.25 | J | Conf_RelVolume | dry-up term weight |
+| relVolWFollow | 0.35 | J | Conf_RelVolume | follow term weight |
+| relVolWPressure | -0.40 | J | Conf_RelVolume | pressure term weight |
+| sqReentryLo | 0.10 | J | Conf_Squeeze | reentry min %B |
+| sqReentryOk | 0.20 | J | Conf_Squeeze | reentry ok %B |
+| sqBandWalkMin | 3 | J | Conf_Squeeze | band-walk hits |
+| sqBandWindow | 5 | J | Conf_Squeeze | band-walk window |
+| sqSqueezeLook | 10 | J | Conf_Squeeze | squeeze lookback |
+| sqSqueezeNeed | 6 | J | Conf_Squeeze | squeeze bars needed |
+| sqSqueezeEnd | 5 | J | Conf_Squeeze | squeeze end window |
+| sqWReentry | 0.6 | J | Conf_Squeeze | reentry weight |
+| sqWReleaseWith | 0.3 | J | Conf_Squeeze | release-with weight |
+| sqWReleaseAgainst | -0.4 | J | Conf_Squeeze | release-against weight |
+| sqWBandWalk | -0.4 | J | Conf_Squeeze | band-walk weight |
+| indWVolatility | 5 | J | ConfAggregator | indicator weight |
+| indWEMA | 20 | J | ConfAggregator | indicator weight |
+| indWZScore | 20 | J | ConfAggregator | indicator weight |
+| indWRSIDiv | 20 | J | ConfAggregator | indicator weight |
+| indWRegime | 15 | J | ConfAggregator | indicator weight |
+| indWRelVolume | 10 | J | ConfAggregator | indicator weight |
+| indWSqueeze | 10 | J | ConfAggregator | indicator weight |
+| indSupportLevel | 0.3 | J | ConfAggregator | support count level |
+| indOpposeLevel | -0.3 | J | ConfAggregator | oppose count level |
+| maxIndThresholdAdd | 10 | J | ConfAggregator | indicator caution cap |
+| indMinRiskMult | 0.60 | J | ConfAggregator | indicator risk floor |
+| indDisagreeAdd | 5 | J | ConfAggregator | disagreement caution |
+| indRegimeAdd | 5 | J | ConfAggregator | regime caution add |
+| indRegimeRisk | 0.75 | J | ConfAggregator | regime caution risk |
+| indVolCautionAdd | 3 | J | ConfAggregator | volatility caution add |
+| indVolCautionRisk | 0.75 | J | ConfAggregator | volatility caution risk |
+| indBufferBars (HB_IND_RING) | 300 | J | Confirmations | indicator ring depth |

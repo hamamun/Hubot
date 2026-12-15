@@ -93,6 +93,8 @@ private:
    CHB_Distribution *m_bodyRatio[HB_TF_COUNT];  // body/range ratio (G.2 "body ratio")
    CHB_Distribution *m_wickRatio[HB_TF_COUNT];  // wick/range ratio (G.2 "wick ratio")
    CHB_Distribution *m_atr[HB_TF_COUNT];
+   CHB_Distribution *m_er[HB_TF_COUNT];      // Part 5 (5.4): ER(10), filled for M30
+   CHB_Distribution *m_slo[HB_TF_COUNT];     // Part 5 (5.4): |EMA20 slope|, filled for M5
    CHB_Distribution *m_spread[HB_TF_COUNT];
    CHB_Distribution *m_vol[HB_TF_COUNT];
 
@@ -151,6 +153,7 @@ public:
          m_rng[t] = NULL; m_body[t] = NULL; m_wick[t] = NULL;
          m_bodyRatio[t] = NULL; m_wickRatio[t] = NULL;
          m_atr[t] = NULL; m_spread[t] = NULL; m_vol[t] = NULL;
+         m_er[t] = NULL; m_slo[t] = NULL;
          m_legAmp[t] = NULL; m_legDur[t] = NULL; m_legSpeed[t] = NULL;
          m_wickLen[t] = NULL; m_gap[t] = NULL; m_dayRange[t] = NULL;
          m_penetration[t] = NULL;
@@ -176,6 +179,8 @@ public:
          if(m_bodyRatio[t] == NULL) m_bodyRatio[t] = new CHB_Distribution();
          if(m_wickRatio[t] == NULL) m_wickRatio[t] = new CHB_Distribution();
          if(m_atr[t] == NULL)    m_atr[t]    = new CHB_Distribution();
+         if(m_er[t]  == NULL)    m_er[t]     = new CHB_Distribution();
+         if(m_slo[t] == NULL)    m_slo[t]    = new CHB_Distribution();
          if(m_spread[t] == NULL) m_spread[t] = new CHB_Distribution();
          if(m_vol[t]    == NULL)    m_vol[t]    = new CHB_Distribution();
          if(m_legAmp[t] == NULL)    m_legAmp[t] = new CHB_Distribution();
@@ -200,6 +205,8 @@ public:
          if(m_bodyRatio[t] != NULL) { delete m_bodyRatio[t]; m_bodyRatio[t] = NULL; }
          if(m_wickRatio[t] != NULL) { delete m_wickRatio[t]; m_wickRatio[t] = NULL; }
          if(m_atr[t]    != NULL) { delete m_atr[t];    m_atr[t]    = NULL; }
+         if(m_er[t]     != NULL) { delete m_er[t];     m_er[t]     = NULL; }
+         if(m_slo[t]    != NULL) { delete m_slo[t];    m_slo[t]    = NULL; }
          if(m_spread[t] != NULL) { delete m_spread[t]; m_spread[t] = NULL; }
          if(m_vol[t]    != NULL) { delete m_vol[t];    m_vol[t]    = NULL; }
          if(m_legAmp[t] != NULL) { delete m_legAmp[t]; m_legAmp[t] = NULL; }
@@ -329,6 +336,47 @@ public:
       ArrayResize(atrTrim, na);
       for(int i = 0; i < na; i++) atrTrim[i] = atr[i];
       m_atr[tfIdx].Set(atrTrim, na);
+
+      //--- Part 5 (5.4): Efficiency Ratio(10) - filled for M30 only (5.2 Regime)
+      if(tfIdx == 2)
+        {
+         int per = p.erPeriod;
+         int cnt = n - per;
+         if(cnt > 50)
+           {
+            double er[];
+            ArrayResize(er, cnt);
+            for(int i = 0; i < cnt; i++)
+              {
+               double denom = 0.0;
+               for(int k = i; k < i + per; k++)
+                  denom += MathAbs(rates[k].close - rates[k + 1].close);
+               double numer = MathAbs(rates[i].close - rates[i + per].close);
+               er[i] = (denom > 0.0) ? numer / denom : 0.0;
+              }
+            m_er[tfIdx].Set(er, cnt);
+           }
+        }
+      //--- Part 5 (5.4): |EMA20 slope| - filled for M5 only (5.2 EMA)
+      if(tfIdx == 0)
+        {
+         double ema[];
+         if(m_data.GetBuffer(HB_BUF_EMA20, tf, 1, n, ema))
+           {
+            int ne = ArraySize(ema);
+            int cnt = ne - 1;
+            if(cnt > 50)
+              {
+               double slo[];
+               ArrayResize(slo, cnt);
+               for(int i = 0; i < cnt; i++)
+                  slo[i] = MathAbs(ema[i] - ema[i + 1]);
+               m_slo[tfIdx].Set(slo, cnt);
+              }
+           }
+         else
+            m_log.Warn("Calibrator: EMA20 buffer unavailable on M5 - slope rank deferred");
+        }
 
       //--- measured (T) values ------------------------------------------
       SHB_CalValues old;
@@ -675,6 +723,19 @@ public:
      { return(t >= 0 && t < HB_TF_COUNT && m_wickRatio[t] != NULL ? m_wickRatio[t].Rank(v) : 0.0); }
    double RankATR(const int t, const double v)     const
      { return(t >= 0 && t < HB_TF_COUNT && m_atr[t] != NULL ? m_atr[t].Rank(v) : 0.0); }
+   //--- Part 5 (5.4): -1.0 = distribution not built (caller treats as NA)
+   double RankER(const int t, const double v) const
+     {
+      if(t < 0 || t >= HB_TF_COUNT || m_er[t] == NULL || m_er[t].Size() <= 0)
+         return(-1.0);
+      return(m_er[t].Rank(v));
+     }
+   double RankSlope(const int t, const double v) const
+     {
+      if(t < 0 || t >= HB_TF_COUNT || m_slo[t] == NULL || m_slo[t].Size() <= 0)
+         return(-1.0);
+      return(m_slo[t].Rank(v));
+     }
    double RankSpread(const int t, const double v)  const
      { return(t >= 0 && t < HB_TF_COUNT && m_spread[t] != NULL ? m_spread[t].Rank(v) : 0.0); }
    double RankVolume(const int t, const double v)  const

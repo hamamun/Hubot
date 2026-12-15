@@ -14,6 +14,11 @@
 class CHB_Conf_Volatility : public CHB_IConfirmation
   {
 private:
+   CHB_InstrumentProfile *m_prof;
+   CHB_StructureEngine  *m_structure;
+   CHB_CandleReader     *m_candles;
+   CHB_ParamLibrary *m_lib;
+   ENUM_HB_INSTRUMENT_CLASS m_cls;
    CHB_DataManager *m_data;
    CHB_Calibrator  *m_cal;
    CHB_Logger      *m_log;
@@ -26,7 +31,7 @@ private:
 public:
    CHB_Conf_Volatility()
      {
-      m_data = NULL; m_cal = NULL; m_log = NULL;
+      m_data = NULL; m_cal = NULL; m_log = NULL; m_lib = NULL; m_cls = HB_CLASS_OTHER;
       for(int t = 0; t < HB_TF_COUNT; t++)
         {
          m_atr[t] = NULL; m_range[t] = NULL;
@@ -37,11 +42,17 @@ public:
    string Name() const { return("Volatility"); }
 
    bool Init(CHB_DataManager *data, CHB_InstrumentProfile *prof, CHB_ParamLibrary *lib,
-             CHB_Calibrator *cal, CHB_Logger *log)
+             CHB_Calibrator *cal, CHB_Logger *log,
+             CHB_StructureEngine *structure, CHB_CandleReader *candles)
      {
       m_data = data;
+      m_prof      = prof;
+      m_structure = structure;
+      m_candles   = candles;
       m_cal  = cal;
       m_log  = log;
+      m_lib  = lib;
+      m_cls  = (prof != NULL ? prof.Class() : HB_CLASS_OTHER);
       for(int t = 0; t < HB_TF_COUNT; t++)
         {
          if(m_atr[t] == NULL)
@@ -119,6 +130,52 @@ public:
       if(t == 0) return("M5");
       if(t == 1) return("M15");
       return("M30");
+     }
+
+   //--- Part 5 (5.2.1): ATR regime - dead / peaked-falling / still-rising
+   bool Evaluate(const int direction, const SHB_Setup &setup, SHB_ConfOutput &out) const override
+     {
+      HB_ConfReset(out);
+      if(m_cal == NULL || m_lib == NULL || !m_cal.Ready(1) || m_have[1] != 1)
+         return(true);                       // NA (5.15 test 5)
+      const SHB_Params p = m_lib.Get(m_cls, PERIOD_M15);
+      const double rank = Rank(1);           // M15 ATR percentile (score timeframe)
+      if(rank < 0.0)
+         return(true);
+      const double ratio = PeakRatio(1);     // now / max(last 10 closed M15)
+      double s = 0.0;
+      if(rank < p.atrRankDead)
+        {
+         s = -0.5;
+         out.note = "dead";
+        }
+      else if(rank >= p.atrRankHigh)
+        {
+         if(ratio <= p.atrPeakFalling)
+           {
+            s = 0.5;
+            out.note = "peaked";
+           }
+         else if(ratio > p.atrPeakRising)
+           {
+            s = -0.3;
+            out.note = "rising";
+           }
+        }
+      //--- caution (5.8): extreme and still rising
+      if(rank >= p.atrRankCaution && ratio > p.atrPeakRising)
+        {
+         out.thresholdAdd = p.indVolCautionAdd;   // +3
+         out.riskMult     = p.indVolCautionRisk;  // 0.75
+         out.note        += " caution";
+        }
+      //--- wait (5.7): M15 or M5 rank at/above the spike-wait percentile
+      const double waitRank = p.spikeWaitRank;    // 0.995; 0.99 METAL/CRYPTO
+      if(rank >= waitRank || (m_have[0] == 1 && m_cal.Ready(0) && Rank(0) >= waitRank))
+         out.waitMask = HB_WAIT_INDICATOR;
+      out.applicable = true;
+      out.score      = s;
+      return(true);
      }
 
    string Describe() const

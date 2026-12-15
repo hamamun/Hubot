@@ -15,6 +15,40 @@
 #include <HuBot\DataManager.mqh>
 #include <HuBot\Calibrator.mqh>
 
+class CHB_StructureEngine;
+class CHB_CandleReader;
+
+//--- reset an output to the NA state (5.2: NA = weight 0, not score 0)
+void HB_ConfReset(SHB_ConfOutput &out)
+  {
+   out.applicable   = false;
+   out.score        = 0.0;
+   out.waitMask     = 0;
+   out.thresholdAdd = 0;
+   out.riskMult     = 1.0;
+   out.note         = "";
+  }
+
+//--- index (0 = newest closed) in `rates` of the bar containing `t`;
+//| -1 = not found, which also covers "extreme bar not closed yet" (5.15 test 8)
+int HB_BarIndexAt(const MqlRates &rates[], const datetime t, const ENUM_TIMEFRAMES tf)
+  {
+   const int n = ArraySize(rates);
+   const int p = (int)PeriodSeconds(tf);
+   for(int i = 0; i < n; i++)
+      if(t >= rates[i].time && t < rates[i].time + p)
+         return(i);
+   return(-1);
+  }
+
+//--- clamp into [lo, hi] (score helper, 5.2)
+double HB_Clamp(const double x, const double lo, const double hi)
+  {
+   if(x < lo) return(lo);
+   if(x > hi) return(hi);
+   return(x);
+  }
+
 //--- shared timeframe helper (M5=0, M15=1, M30=2; anything else = -1)
 int HB_TfIndex(const ENUM_TIMEFRAMES tf)
   {
@@ -124,17 +158,21 @@ public:
 //+------------------------------------------------------------------+
 //| CHB_IConfirmation - Part 1 lifecycle interface.                   |
 //| F.4: the old Score()/Veto() design is NOT built.                  |
-//| Part 5 replaces this file with the Evaluate() interface and adds |
-//| structure/candles inputs (5.11); scoring completes there (O.7).  |
+//| Part 5 (5.11): Evaluate() added; Init gains structure/candles   |
+//| inputs; scoring lives in each Conf_* (5.2) and the agg (5.8).   |
 //+------------------------------------------------------------------+
 class CHB_IConfirmation
   {
 public:
    virtual string Name() const = 0;
    virtual bool   Init(CHB_DataManager *data, CHB_InstrumentProfile *prof,
-                       CHB_ParamLibrary *lib, CHB_Calibrator *cal, CHB_Logger *log) = 0;
+                       CHB_ParamLibrary *lib, CHB_Calibrator *cal, CHB_Logger *log,
+                       CHB_StructureEngine *structure, CHB_CandleReader *candles) = 0;
    //--- called once per CLOSED bar of `tf` (F.2 discipline)
    virtual void   Update(const ENUM_TIMEFRAMES tf) = 0;
+   //--- Part 5 (5.11): raw input -> score/wait/threshold/risk (5.2)
+   virtual bool   Evaluate(const int direction, const SHB_Setup &setup,
+                           SHB_ConfOutput &out) const = 0;
    //--- one line of raw values for the debug log (Part 5 turns these into scores)
    virtual string Describe() const = 0;
    virtual void   Deinit() = 0;

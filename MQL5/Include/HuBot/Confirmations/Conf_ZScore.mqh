@@ -14,6 +14,9 @@
 class CHB_Conf_ZScore : public CHB_IConfirmation
   {
 private:
+   CHB_InstrumentProfile *m_prof;
+   CHB_StructureEngine  *m_structure;
+   CHB_CandleReader     *m_candles;
    CHB_DataManager *m_data;
    CHB_ParamLibrary *m_lib;
    CHB_Logger      *m_log;
@@ -43,9 +46,13 @@ public:
    string Name() const { return("ZScore"); }
 
    bool Init(CHB_DataManager *data, CHB_InstrumentProfile *prof, CHB_ParamLibrary *lib,
-             CHB_Calibrator *cal, CHB_Logger *log)
+             CHB_Calibrator *cal, CHB_Logger *log,
+             CHB_StructureEngine *structure, CHB_CandleReader *candles)
      {
       m_data = data;
+      m_prof      = prof;
+      m_structure = structure;
+      m_candles   = candles;
       m_lib  = lib;
       m_log  = log;
       if(m_data == NULL || m_lib == NULL)
@@ -97,6 +104,68 @@ public:
      {
       if(t < 0 || t >= HB_TF_COUNT) return(0.0);
       return(m_resid[t].At(ago));
+     }
+
+   //--- Part 5 (5.2.3): stretch of the extreme vs the residual distribution
+   bool Evaluate(const int direction, const SHB_Setup &setup, SHB_ConfOutput &out) const override
+     {
+      HB_ConfReset(out);
+      if(m_lib == NULL || m_data == NULL)
+         return(true);
+      if(setup.candidateExtremeTime <= 0)
+         return(true);
+      const double d = (direction >= 0 ? 1.0 : -1.0);
+      const double ext = setup.candidateExtreme;
+      const datetime extT = setup.candidateExtremeTime;
+      const SHB_Params p = m_lib.Get(m_cls, PERIOD_M15);
+      double s[HB_TF_COUNT];
+      bool  have[HB_TF_COUNT];
+      s[0] = s[1] = s[2] = 0.0;
+      have[0] = have[1] = have[2] = false;
+      for(int t = 0; t <= 1; t++)             // M15 (1) and M5 (0)
+        {
+         const int lb = m_lookback[t];
+         const ENUM_TIMEFRAMES tf = (t == 0 ? PERIOD_M5 : PERIOD_M15);
+         MqlRates r[];
+         if(!m_data.GetRates(tf, 1, lb + 8, r))
+            continue;
+         const int i = HB_BarIndexAt(r, extT, tf);
+         if(i < 0 || i + lb > ArraySize(r))
+            continue;                          // extreme bar not closed yet / too old
+         double e[];
+         if(!m_data.GetBuffer(HB_BUF_EMA20, tf, i + 1, lb, e) || ArraySize(e) < lb)
+            continue;
+         double acc = 0.0;
+         for(int k = 0; k < lb; k++)
+           {
+            const double res = r[i + k].close - e[k];
+            acc += res * res;
+           }
+         const double sd = MathSqrt(acc / lb);
+         if(sd <= 0.0)
+            continue;
+         const double zx = (ext - e[0]) / sd;
+         const double stretch = -d * zx;
+         if(stretch >= p.zStretchLo)
+            s[t] = HB_Norm(stretch, p.zStretchLo, p.zStretchHi);
+         else if(stretch <= -p.zStretchLo)
+            s[t] = -HB_Norm(-stretch, p.zStretchLo, p.zChase);
+         else
+            s[t] = 0.0;
+         have[t] = true;
+        }
+      if(!have[0] && !have[1])
+         return(true);                          // NA on both timeframes
+      double mix;
+      if(have[1] && have[0])
+         mix = p.zMixM15 * s[1] + (1.0 - p.zMixM15) * s[0];
+      else
+         mix = (have[1] ? s[1] : s[0]);         // one NA: use the other (5.2.3)
+      out.applicable = true;
+      out.score      = HB_Clamp(mix, -1.0, 1.0);
+      out.note       = (have[1] ? "M15=" + DoubleToString(s[1], 2) : "M15=NA")
+                       + (have[0] ? " M5=" + DoubleToString(s[0], 2) : " M5=NA");
+      return(true);
      }
 
    string Describe() const

@@ -15,6 +15,10 @@
 class CHB_Conf_RSIDiv : public CHB_IConfirmation
   {
 private:
+   CHB_InstrumentProfile *m_prof;
+   CHB_StructureEngine  *m_structure;
+   CHB_CandleReader     *m_candles;
+   CHB_Calibrator  *m_cal;
    CHB_DataManager *m_data;
    CHB_ParamLibrary *m_lib;
    CHB_Logger      *m_log;
@@ -35,7 +39,7 @@ private:
 public:
    CHB_Conf_RSIDiv()
      {
-      m_data = NULL; m_lib = NULL; m_log = NULL; m_cls = HB_CLASS_OTHER;
+      m_data = NULL; m_lib = NULL; m_log = NULL; m_cls = HB_CLASS_OTHER; m_cal = NULL;
       for(int t = 0; t < HB_TF_COUNT; t++)
         {
          m_rsi[t] = NULL; m_close[t] = NULL;
@@ -46,9 +50,14 @@ public:
    string Name() const { return("RSIDiv"); }
 
    bool Init(CHB_DataManager *data, CHB_InstrumentProfile *prof, CHB_ParamLibrary *lib,
-             CHB_Calibrator *cal, CHB_Logger *log)
+             CHB_Calibrator *cal, CHB_Logger *log,
+             CHB_StructureEngine *structure, CHB_CandleReader *candles)
      {
       m_data = data;
+      m_cal  = cal;
+      m_prof      = prof;
+      m_structure = structure;
+      m_candles   = candles;
       m_lib  = lib;
       m_log  = log;
       if(m_data == NULL || m_lib == NULL)
@@ -101,6 +110,96 @@ public:
      {
       if(t < 0 || t >= HB_TF_COUNT || m_close[t].Count() < 1) return(0.0);
       return(m_close[t].Min(bars));
+     }
+
+   //--- Part 5 (5.2.4): divergence of RSI at the extreme vs the prev swing
+   bool Evaluate(const int direction, const SHB_Setup &setup, SHB_ConfOutput &out) const override
+     {
+      HB_ConfReset(out);
+      if(m_cal == NULL || m_lib == NULL || m_data == NULL || m_structure == NULL)
+         return(true);
+      if(setup.candidateExtremeTime <= 0)
+         return(true);
+      const double d = (direction >= 0 ? 1.0 : -1.0);
+      const double ext = setup.candidateExtreme;
+      const datetime extT = setup.candidateExtremeTime;
+      double rTF[2];
+      bool  have[2];
+      rTF[0] = rTF[1] = 0.0;
+      have[0] = have[1] = false;
+      for(int t = 0; t <= 1; t++)
+        {
+         const ENUM_TIMEFRAMES tf = (t == 0 ? PERIOD_M5 : PERIOD_M15);
+         if(!m_cal.Ready(t))
+            continue;
+         const int lb = m_lookback[t];
+         const SHB_Params p = m_lib.Get(m_cls, tf);
+         MqlRates r[];
+         if(!m_data.GetRates(tf, 1, lb + 8, r))
+            continue;
+         const int i = HB_BarIndexAt(r, extT, tf);
+         if(i < 0)
+            continue;                          // extreme bar not closed yet
+         //--- nearest confirmed main-layer swing before extT within the lookback
+         SHB_Swing sw[];
+         const int ns = m_structure.GetSwings(tf, HB_LAYER_MAIN, sw, 64, false);
+         int prevIdx = -1, prevSw = -1;
+         for(int k = 0; k < ns; k++)
+           {
+            if(sw[k].time >= extT)
+               continue;
+            if(d > 0 && sw[k].type != HB_SWING_LOW)
+               continue;
+            if(d < 0 && sw[k].type != HB_SWING_HIGH)
+               continue;
+            const int j = HB_BarIndexAt(r, sw[k].time, tf);
+            if(j < 0 || j - i > lb)
+               continue;
+            if(prevIdx < 0 || j < prevIdx)
+              {
+               prevIdx = j;
+               prevSw = k;
+              }
+           }
+         if(prevSw < 0)
+            continue;                          // no prev swing: NA
+         double a[], b[];
+         if(!m_data.GetBuffer(HB_BUF_RSI14, tf, i + 1, 1, a) ||
+            !m_data.GetBuffer(HB_BUF_RSI14, tf, prevIdx + 1, 1, b))
+            continue;
+         const double rd = a[0] - b[0];
+         const double zt = m_cal.ZoneThickRef(t);
+         const double tol = MathMax(m_cal.MedSpread(t), 0.1 * zt);
+         const double dd = d * (ext - sw[prevSw].price);   // + = lower low (buy)
+         const double mrd = d * rd;                        // + = momentum with the turn
+         const double mn = p.rsiDivMin;                    // 3
+         double rr = 0.0;
+         if(dd < -tol && mrd >= mn)
+            rr = 0.5 + 0.5 * HB_Norm(mrd, 3.0, 12.0);
+         else if(MathAbs(dd) <= 0.5 * zt && mrd >= mn)
+            rr = 0.8 * (0.5 + 0.5 * HB_Norm(mrd, 3.0, 12.0));
+         else if(setup.reversalClass == HB_RCLASS_WITH_TREND && dd > tol && mrd <= -mn)
+            rr = 0.6 * (0.5 + 0.5 * HB_Norm(-mrd, 3.0, 12.0));
+         else if(dd < -tol && mrd <= -mn)
+            rr = -0.3;
+         //--- oversold / overbought bonus at the extreme (5.2.4)
+         if((d > 0 && a[0] <= 30.0) || (d < 0 && a[0] >= 70.0))
+            rr += 0.2;
+         rTF[t] = rr;
+         have[t] = true;
+        }
+      if(!have[0] && !have[1])
+         return(true);
+      double mix;
+      if(have[0] && have[1])
+         mix = 0.6 * rTF[1] + 0.4 * rTF[0];
+      else
+         mix = (have[1] ? rTF[1] : rTF[0]);     // one NA: use the other
+      out.applicable = true;
+      out.score      = HB_Clamp(mix, -0.3, 1.0);
+      out.note       = (have[1] ? "M15=" + DoubleToString(rTF[1], 2) : "M15=NA")
+                       + (have[0] ? " M5=" + DoubleToString(rTF[0], 2) : " M5=NA");
+      return(true);
      }
 
    string Describe() const

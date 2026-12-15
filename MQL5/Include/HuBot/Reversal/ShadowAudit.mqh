@@ -49,6 +49,11 @@ private:
       int      result;         // HB_SH_*
       datetime endTime;
       string   reasons;
+      //--- Part 5 (5.12): reference-trade extras (every CONFIRMED setup)
+      bool     ref;
+      double   s[7];           // indicator scores at confirmation
+      double   ind;            // IND at confirmation
+      double   pa;             // PA at confirmation
      };
 
    SShadow    m_sh[HB_SHADOW_SLOTS];
@@ -56,11 +61,14 @@ private:
    int        m_rot;           // overwrite cursor once the ring is full
    int        m_seenId[HB_SHADOW_SLOTS];   // one shadow per setup id
    int        m_seenN;
+   int        m_seenRefId[HB_SHADOW_SLOTS]; // one reference per setup id (5.12)
+   int        m_seenRefN;
    CHB_Calibrator *m_cal;
    CHB_ParamLibrary *m_p;
    CHB_Logger *m_log;
    string     m_symbol;
    string     m_csvPath;
+   string     m_auditPath;    // indicators_audit_<symbol>.csv (5.12)
    ENUM_HB_INSTRUMENT_CLASS m_cls;
    SHB_Params m_p5;            // M5 params (thresholds, window)
 
@@ -82,8 +90,54 @@ private:
       return(false);
      }
 
+   bool AlreadySeenRef(const int setupId) const
+     {
+      int n = m_seenRefN;
+      if(n > HB_SHADOW_SLOTS)
+         n = HB_SHADOW_SLOTS;
+      for(int i = 0; i < n; i++)
+         if(m_seenRefId[i] == setupId)
+            return(true);
+      return(false);
+     }
+
+   //--- Part 5 (5.12): one row per resolved reference trade, with s1..s7
+   void AppendAuditCsv(const SShadow &s)
+     {
+      int h = FileOpen(m_auditPath, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI,
+                       '\n', CP_ACP);
+      if(h == INVALID_HANDLE)
+         return;
+      FileSeek(h, 0, SEEK_END);
+      if(FileSize(h) == 0)
+         FileWriteString(h, "setupId,dir,entryTime,entry,R,exitTime,result,bestR,"
+                            "ind,pa,s1,s2,s3,s4,s5,s6,s7,reasons\n");
+      string res = (s.result == HB_SH_WIN) ? "WIN"
+                   : (s.result == HB_SH_LOSS) ? "LOSS" : "TIMEOUT";
+      string line = IntegerToString(s.setupId) + ","
+                    + IntegerToString(s.dir) + ","
+                    + TimeToString(s.entryTime, TIME_DATE | TIME_SECONDS) + ","
+                    + DoubleToString(s.entry, 5) + ","
+                    + DoubleToString(s.r, 5) + ","
+                    + TimeToString(s.endTime, TIME_DATE | TIME_SECONDS) + ","
+                    + res + ","
+                    + DoubleToString(s.bestExcursionR, 3) + ","
+                    + DoubleToString(s.ind, 1) + ","
+                    + DoubleToString(s.pa, 1);
+      for(int i = 0; i < 7; i++)
+         line += "," + DoubleToString(s.s[i], 2);
+      line += "," + s.reasons + "\n";
+      FileWriteString(h, line);
+      FileClose(h);
+     }
+
    void AppendCsv(const SShadow &s)
      {
+      if(s.ref)
+        {
+         AppendAuditCsv(s);
+         return;
+        }
       int h = FileOpen(m_csvPath, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI,
                        '\n', CP_ACP);
       if(h == INVALID_HANDLE)
@@ -108,10 +162,12 @@ private:
       FileClose(h);
      }
 
+
+
 public:
    CHB_ShadowAudit()
      {
-      m_n = 0; m_seenN = 0; m_rot = 0; m_cal = NULL; m_p = NULL; m_log = NULL;
+      m_n = 0; m_seenN = 0; m_seenRefN = 0; m_rot = 0; m_cal = NULL; m_p = NULL; m_log = NULL;
       m_symbol = "";
      }
 
@@ -122,7 +178,8 @@ public:
       m_cal = cal; m_p = lib; m_log = log; m_symbol = symbol; m_cls = cls;
       m_p5 = m_libGet(cls);
       m_csvPath = HB_FILES_DIR + "shadow_" + symbol + ".csv";
-      m_n = 0; m_seenN = 0;
+      m_auditPath = HB_FILES_DIR + "indicators_audit_" + symbol + ".csv";
+      m_n = 0; m_seenN = 0; m_seenRefN = 0;
       return(m_cal != NULL && m_p != NULL);
      }
 
@@ -190,6 +247,65 @@ public:
      }
 
    //+------------------------------------------------------------------+
+   //| Part 5 (5.12): every CONFIRMED setup is also tracked as a         |
+   //| reference trade - same entry reference, R, window and win/loss   |
+   //| levels as shadows, plus the indicator scores at the time.        |
+   //| Paper only: a reference NEVER creates an order.                  |
+   //+------------------------------------------------------------------+
+   void RecordReference(const SHB_Setup &s, const SHB_IndicatorResult &ind,
+                        const datetime now, const double close)
+     {
+      if(AlreadySeenRef(s.id))
+         return;
+      if(m_seenRefN < HB_SHADOW_SLOTS)
+         m_seenRefId[m_seenRefN++] = s.id;
+      else
+        {
+         m_seenRefId[m_seenRefN % HB_SHADOW_SLOTS] = s.id;
+         m_seenRefN++;
+        }
+      int slot;
+      if(m_n < HB_SHADOW_SLOTS)
+         slot = m_n++;
+      else
+         slot = (m_rot++) % HB_SHADOW_SLOTS;
+      double medSpread = m_cal.MedSpread(Tfi(PERIOD_M5));
+      double r = MathAbs(close - s.candidateExtreme);
+      if(r < 3.0 * medSpread)
+         r = 3.0 * medSpread;
+      if(r <= 0)
+         return;
+      m_sh[slot].setupId        = s.id;
+      m_sh[slot].dir            = s.direction;
+      m_sh[slot].entryTime      = now;
+      m_sh[slot].entry          = close;
+      m_sh[slot].r              = r;
+      m_sh[slot].waitMask       = s.waitMask;
+      m_sh[slot].cautionMask    = s.cautionMask;
+      m_sh[slot].barsLeft       = m_p5.shadowWindowBars;
+      m_sh[slot].bestExcursionR = 0;
+      m_sh[slot].result         = HB_SH_OPEN;
+      m_sh[slot].endTime        = 0;
+      m_sh[slot].ref            = true;
+      m_sh[slot].ind            = ind.score;
+      m_sh[slot].pa             = s.paScore;
+      for(int i = 0; i < 7; i++)
+         m_sh[slot].s[i] = ind.s[i];
+      m_sh[slot].reasons        = "REF conf=" + DoubleToString(s.confidence, 1);
+      if(m_log != NULL)
+        {
+         string sc = "";
+         for(int i = 0; i < 7; i++)
+            sc += (i > 0 ? "/" : "") + DoubleToString(ind.s[i], 2);
+         m_log.Info("REF open setup=" + IntegerToString(s.id)
+                    + " entry=" + DoubleToString(close, 5)
+                    + " R=" + DoubleToString(r, 5)
+                    + " IND=" + DoubleToString(ind.score, 1)
+                    + " s=[" + sc + "]");
+        }
+     }
+
+   //+------------------------------------------------------------------+
    //| OnNewBar: advance every open shadow by one closed M5 bar         |
    //+------------------------------------------------------------------+
    void OnNewBar(const SHB_Candle &c, const datetime now)
@@ -229,7 +345,7 @@ public:
             m_sh[i].endTime = now;
             AppendCsv(m_sh[i]);
             if(m_log != NULL)
-               m_log.Info("SHADOW close setup=" + IntegerToString(m_sh[i].setupId)
+               m_log.Info((m_sh[i].ref ? "REF close " : "SHADOW close ") + "setup=" + IntegerToString(m_sh[i].setupId)
                           + " " + ResultName(m_sh[i].result)
                           + " best=" + DoubleToString(m_sh[i].bestExcursionR, 2) + "R");
            }
@@ -265,7 +381,7 @@ public:
       int total = 0;
       for(int i = 0; i < m_n; i++)
         {
-         if(m_sh[i].result == HB_SH_OPEN)
+         if(m_sh[i].result == HB_SH_OPEN || m_sh[i].ref)
             continue;
          total++;
          for(int b = 0; b < 5; b++)
@@ -309,6 +425,80 @@ public:
                        + " loss=" + DoubleToString(100.0 * cLoss[b] / cCnt[b], 0) + "%"
                        + " to=" + DoubleToString(100.0 * cTo[b] / cCnt[b], 0) + "%"
                        + " avgBest=" + DoubleToString(cBest[b] / cCnt[b], 2) + "R");
+      //--- Part 5 (5.12): indicator report over reference trades (no look-ahead:
+      //| only resolved references enter the rates; open ones are counted apart)
+      int    rN[7], rSupN[7], rSupW[7], rOppN[7], rOppW[7], rNeuN[7], rNeuW[7];
+      double rBest[7];
+      int    rOpen = 0, rTotal = 0;
+      for(int i = 0; i < 7; i++)
+        {
+         rN[i] = 0; rSupN[i] = 0; rSupW[i] = 0; rOppN[i] = 0; rOppW[i] = 0;
+         rNeuN[i] = 0; rNeuW[i] = 0; rBest[i] = 0.0;
+        }
+      for(int i = 0; i < m_n; i++)
+        {
+         if(!m_sh[i].ref)
+            continue;
+         rTotal++;
+         if(m_sh[i].result == HB_SH_OPEN)
+           {
+            rOpen++;
+            continue;
+           }
+         for(int k = 0; k < 7; k++)
+           {
+            rN[k]++;
+            rBest[k] += m_sh[i].bestExcursionR;
+            const double sk = m_sh[i].s[k];
+            if(sk >= 0.3)
+              {
+               rSupN[k]++;
+               if(m_sh[i].result == HB_SH_WIN) rSupW[k]++;
+              }
+            else if(sk <= -0.3)
+              {
+               rOppN[k]++;
+               if(m_sh[i].result == HB_SH_WIN) rOppW[k]++;
+              }
+            else
+              {
+               rNeuN[k]++;
+               if(m_sh[i].result == HB_SH_WIN) rNeuW[k]++;
+              }
+           }
+        }
+      string iNames[7] = {"Vol", "EMA", "Z", "RSIDiv", "Regime", "RelVol", "Squeeze"};
+      m_log.Info("IND AUDIT " + tag + " refs=" + IntegerToString(rTotal)
+                 + " resolved=" + IntegerToString(rN[0])
+                 + " open=" + IntegerToString(rOpen)
+                 + " (guide: useful if sup-win - opp-win >= 10pp at 30+ each)");
+      for(int k = 0; k < 7; k++)
+        {
+         const string sup = (rSupN[k] > 0
+                             ? DoubleToString(100.0 * rSupW[k] / rSupN[k], 0) + "%"
+                             : "n/a");
+         const string opp = (rOppN[k] > 0
+                             ? DoubleToString(100.0 * rOppW[k] / rOppN[k], 0) + "%"
+                             : "n/a");
+         const string neu = (rNeuN[k] > 0
+                             ? DoubleToString(100.0 * rNeuW[k] / rNeuN[k], 0) + "%"
+                             : "n/a");
+         const double avgBest = (rN[k] > 0 ? rBest[k] / rN[k] : 0.0);
+         m_log.Info("IND AUDIT " + tag + " " + iNames[k]
+                    + " n=" + IntegerToString(rN[k])
+                    + " sup=" + sup + "(" + IntegerToString(rSupN[k]) + ")"
+                    + " opp=" + opp + "(" + IntegerToString(rOppN[k]) + ")"
+                    + " neu=" + neu + "(" + IntegerToString(rNeuN[k]) + ")"
+                    + " avgBest=" + DoubleToString(avgBest, 2) + "R");
+         if(rSupN[k] >= 30 && rOppN[k] >= 30)
+           {
+            const double dpp = 100.0 * (rSupW[k] / (double)rSupN[k]
+                                        - rOppW[k] / (double)rOppN[k]);
+            m_log.Info("IND AUDIT " + tag + " " + iNames[k]
+                       + (dpp >= 10.0 ? " USEFUL" : " not-useful")
+                       + " sup-opp=" + DoubleToString(dpp, 1) + "pp (guide +10pp)");
+           }
+        }
      }
   };
 

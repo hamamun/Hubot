@@ -141,7 +141,7 @@ public:
 
    //+------------------------------------------------------------------+
    //| Part 4 (4.15): one row per setup state change                    |
-   //| s1..s7 are written as 0 while the indicator layer is the stub    |
+   //| s1..s7 = the seven indicator scores from the last refresh (5.11) |
    //+------------------------------------------------------------------+
    void SetupDecisionRow(const SHB_Setup &s, const string ev, const string session,
                          const string spread)
@@ -152,6 +152,9 @@ public:
       string cs = "";
       for(int i = 0; i < 7; i++)
          cs += DoubleToString(s.comp[i], 3) + ",";
+      string ss = "";
+      for(int i = 0; i < 7; i++)
+         ss += DoubleToString(s.indS[i], 2) + ",";
       string line =
          CsvEscape(TimeToString(s.lastUpdateTime, TIME_DATE | TIME_SECONDS)) + ","
          + IntegerToString(s.id) + ","
@@ -164,7 +167,7 @@ public:
          + cs
          + DoubleToString(s.paScore, 1) + ","
          + DoubleToString(s.indScore, 1) + ","
-         + "0,0,0,0,0,0,0,"                 // s1..s7 (IND stub until Part 5)
+         + ss                              // s1..s7 (Part 5 indicator scores)
          + DoubleToString(s.confidence, 1) + ","
          + CsvEscape(SetupTierName(s.tier)) + ","
          + IntegerToString(s.proofMask) + ","

@@ -200,6 +200,9 @@ private:
          return;
       //--- caution ledger first (it sets the effective threshold)
       SHB_MapContext ctx = m_struct.GetContext(s.direction);
+      //--- 4.11 fields: live alignment / reversal class (CSV + Part 5 read these)
+      s.alignment     = ctx.alignment;
+      s.reversalClass = ctx.reversalClass;
       int failAdd = m_scanner.AnchorThresholdAdd(s.anchorKind, s.anchorId,
                                                  s.direction, now);
       SHB_Caution acct;
@@ -215,6 +218,8 @@ private:
       if(!m_book.Get(idx, s))
          return;
       s.indScore    = ind.score;
+      for(int i = 0; i < 7; i++)
+         s.indS[i]   = ind.s[i];
       s.confidence  = m_p5.blendPA * s.paScore + m_p5.blendIND * ind.score;
       s.tier        = TierOf(s.confidence);
       s.lastUpdateTime = now;
@@ -550,6 +555,9 @@ private:
                              + " (PA " + DoubleToString(s.paScore, 0)
                              + ", IND " + DoubleToString(s.indScore, 0)
                              + "): " + s.reasons);
+                  //--- Part 5 (5.12): reference trade for every CONFIRMED setup
+                  m_shadow.RecordReference(s, m_ind.Evaluate(s.direction, s),
+                                           now, haveBar ? bar.close : s.candidateExtreme);
                  }
               }
             m_book.Get(idx, s);

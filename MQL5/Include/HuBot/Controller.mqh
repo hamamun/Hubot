@@ -387,7 +387,7 @@ public:
         }
 
       //--- 8. init the 7 confirmations
-      if(!m_conf.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_log))
+      if(!m_conf.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_log, &m_struct, &m_candles))
         {
          m_log.Error("Confirmation aggregator initialization failed");
          m_cal.Deinit();
