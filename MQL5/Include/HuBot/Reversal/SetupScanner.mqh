@@ -829,7 +829,7 @@ public:
             s.waitUntilTime = now + m_ptf[0].repeatFailureBlockBars * 60;
             m_book.Put(i, s);
            }
-         else if(s.waitMask & HB_WAIT_REPEAT_FAIL)
+         else if((s.waitMask & HB_WAIT_REPEAT_FAIL) != 0)
            {
             if(now >= s.waitUntilTime)
               { s.waitMask &= ~HB_WAIT_REPEAT_FAIL; m_book.Put(i, s); }
