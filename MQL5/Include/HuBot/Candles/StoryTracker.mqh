@@ -301,7 +301,11 @@ public:
       int n = 0;
       if(t < 0 || t >= HB_TF_COUNT)
          return(0);
-      for(int k = 0; k < m_filled[t] && n < maxCount; k++)
+      //--- never write past the caller's array (spec 3.7: caller sizes out[])
+      int lim = (int)ArraySize(out);
+      if(maxCount < lim)
+         lim = maxCount;
+      for(int k = 0; k < m_filled[t] && n < lim; k++)
         {
          int sk = (int)(((m_head[t] - 1 - k) % HB_STORY_RING + HB_STORY_RING) % HB_STORY_RING);
          const SHB_StoryRec r = m_ring[t * HB_STORY_RING + sk];
