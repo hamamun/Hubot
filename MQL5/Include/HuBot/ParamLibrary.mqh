@@ -206,6 +206,55 @@ private:
    //--- class modifiers (G.1 class table) ----------------------------
    void Modify(const ENUM_HB_INSTRUMENT_CLASS cls, SHB_Params &p) const
      {
+      //--- Part 4 (4.13) reversal engine baselines
+      p.approachDistanceLegs  = 0.6;
+      p.watchMaxBars          = 144;
+      p.maxSetupsPerDirection = 3;
+      p.candidateMinRaw       = 0.45;
+      p.candidateThreshold    = 45.0;
+      p.confirmThreshold      = 65.0;
+      p.tierACutoff           = 75.0;
+      p.tierAPlusCutoff       = 85.0;
+      p.blendPA               = 0.70;
+      p.blendIND              = 0.30;
+      p.wtC1 = 18.0;  p.wtC2 = 12.0;  p.wtC3 = 15.0;  p.wtC4 = 20.0;
+      p.wtC5 = 12.0;  p.wtC6 = 8.0;   p.wtC7 = 15.0;
+      p.alignSupports         = 1.0;
+      p.alignNeutral          = 0.55;
+      p.alignAgainst          = 0.20;
+      p.alignAgainstStrong    = 0.0;
+      p.evidM15               = 0.45;
+      p.evidM5                = 0.35;
+      p.evidM30               = 0.20;
+      p.structMinor           = 0.5;
+      p.structM5Main          = 0.8;
+      p.structM15Main         = 1.0;
+      p.confirmWindowBars     = 36;
+      p.confirmedHoldBars     = 12;
+      p.reactionMinLegs       = 0.5;
+      p.reactionBars          = 12;
+      p.reactionFastBars      = 6;
+      p.retestWindowBars      = 24;
+      p.retestProximityMult   = 1.0;
+      p.failureCooldownBars   = 24;
+      p.spikeCooldownBars     = 3;
+      p.newsWindowMinutes     = 15;
+      p.conflictMargin        = 10;
+      p.repeatFailureWindowBars = 144;
+      p.repeatFailureBlockBars  = 36;
+      p.maxThresholdAdd       = 20;
+      p.indicatorWaitMaxBars  = 6;
+      p.brWeightImpulse       = 0.55;
+      p.brWeightWeakened      = 0.25;
+      p.brWeightUsedUp        = 0.20;
+      p.usedUpWindowBars      = 24;
+      p.clutterRangeLegs      = 1.0;
+      p.fibLow                = 0.382;
+      p.fibHigh               = 0.618;
+      p.fibLapse              = 0.786;
+      p.shadowWindowBars      = 48;
+      p.shadowWinR            = 1.5;
+      p.shadowLossR           = 1.0;
       switch(cls)
         {
          case HB_CLASS_FOREX_MAJOR:

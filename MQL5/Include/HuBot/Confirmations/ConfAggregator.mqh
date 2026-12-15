@@ -8,6 +8,7 @@
 #ifndef HUBOT_CONFAGGREGATOR_MQH
 #define HUBOT_CONFAGGREGATOR_MQH
 
+#include <HuBot\Config.mqh>
 #include <HuBot\Confirmations\IConfirmation.mqh>
 #include <HuBot\Confirmations\Conf_Volatility.mqh>
 #include <HuBot\Confirmations\Conf_EMA.mqh>
@@ -26,6 +27,7 @@ class CHB_ConfAggregator
   {
 private:
    CHB_Logger *m_log;
+   bool        m_stubLogged;
    //--- typed owners (deleted by exact type - no virtual destructors needed)
    CHB_Conf_Volatility *m_cATR;
    CHB_Conf_EMA           *m_cEMA;
@@ -41,10 +43,39 @@ public:
    CHB_ConfAggregator()
      {
       m_log = NULL;
+      m_stubLogged = false;
       m_cATR = NULL; m_cEMA = NULL; m_cZ = NULL; m_cRSI = NULL;
       m_cREG = NULL; m_cRV = NULL; m_cSQ = NULL;
       for(int i = 0; i < HB_CONF_COUNT; i++)
          m_items[i] = NULL;
+     }
+
+   //+------------------------------------------------------------------+
+   //| Part 4 section 4.6: the fixed indicator interface. Until Part 5  |
+   //| is built this is the STUB: score 50 (neutral), no wait, no       |
+   //| caution, logged once as "IND STUB" so it is obvious in the log.  |
+   //+------------------------------------------------------------------+
+   SHB_IndicatorResult Evaluate(const int direction, const SHB_Setup &setup)
+     {
+      SHB_IndicatorResult r;
+      r.score         = 50.0;
+      r.waitMask      = 0;
+      r.thresholdAdd  = 0;
+      r.riskMult      = 1.0;
+      r.reasons       = "IND STUB (Part 5 not built)";
+      r.breakdown     = "stub: neutral 50";
+      r.supportCount  = 0;
+      r.opposeCount   = 0;
+      r.naMask        = 0;
+      for(int i = 0; i < 7; i++)
+         r.s[i] = 0.0;
+      if(m_log != NULL && !m_stubLogged)
+        {
+         m_log.Info("IND STUB score=50 dir=" + IntegerToString(direction)
+                    + " (Part 5 indicator layer not built yet)");
+         m_stubLogged = true;
+        }
+      return(r);
      }
 
    bool Init(CHB_DataManager *data, CHB_InstrumentProfile *prof, CHB_ParamLibrary *lib,

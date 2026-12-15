@@ -324,6 +324,19 @@ public:
                      const ENUM_HB_EVENT_TYPE type, SHB_StructEvent &out)
      { return(m_ph.GetLastEvent(Tfi(tf), layer, type, out)); }
 
+   //--- Part 4: newest-first enumeration (k = 0 is the newest event)
+   int GetEvents(const ENUM_TIMEFRAMES tf, const ENUM_HB_LAYER layer,
+                 SHB_StructEvent &out[], const int maxCount)
+     {
+      int t = Tfi(tf);
+      int n = m_ph.EventCount(t, layer);
+      int c = 0;
+      for(int k = 0; k < n && c < maxCount; k++)
+         if(m_ph.GetEventAt(t, layer, k, out[c]))
+            c++;
+      return(c);
+     }
+
    int GetZones(const double fromPrice, const double toPrice, const double minScore,
                 SHB_Zone &out[])
      { return(m_zm.GetZones(fromPrice, toPrice, minScore, out)); }
