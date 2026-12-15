@@ -1,0 +1,263 @@
+# HuBot Parameter Register
+
+One row per parameter, per specification section 4.1 (D41). **Every numeric parameter carries a provenance tag:**
+
+| Tag | Meaning | Status |
+|---|---|---|
+| **S** | Industry-standard convention (EMA 20/50/200, RSI 14, ATR 14, Fibonacci 38.2/50/61.8, ...) | Accepted as conventions; predictive value still depends on context |
+| **T** | Derived from the symbol's own data (percentiles, medians, leg statistics, zone thickness, penetration, calibration) | Statistically sound; adapts automatically per symbol |
+| **J** | Expert-judgment baseline | **Not research-proven.** Validated only by testing (Part 10) |
+
+**Validation rule for J values (Part 10):** walk-forward/out-of-sample on several symbols; robustness plateau (results must hold when a J value moves +/-20-30%); full-set and component ablation; changed only in developer tuning sessions with out-of-sample confirmation - never tuned live by the user.
+
+Source of values: `MQL5/Include/HuBot/ParamLibrary.mqh` (`Base()`). Where a parameter differs per timeframe the row shows M5 / M15 / M30. Class modifiers filled inside the `switch(cls)` block are listed under Part 1.
+
+## Part 1 parameters (26)
+
+| Parameter | Value | Tag | Module | Purpose |
+|---|---|---|---|---|
+| atrPeriod | 14 | S | ParamLibrary | atr period |
+| bbDev | 2.0 | S | CandleReader | bb dev |
+| bbPeriod | 20 | S | CandleReader | bb period |
+| calWindow | 10000 / 5000 / 3000 | T | Calibrator | cal window |
+| climaxRank | 0.97 | T | CandleReader | climax rank |
+| conservative | false / true | J | InstrumentProfile | conservative |
+| emaFast | 20 | S | ParamLibrary | ema fast |
+| emaLong | (tf == PERIOD_M30) ? 200 : 0 | S | ParamLibrary | ema long |
+| emaSlow | 50 | S | ParamLibrary | ema slow |
+| erPeriod | 10 | S | ParamLibrary | er period |
+| exoticSpreadTighten | false / true | J | InstrumentProfile | exotic spread tighten |
+| gapAware | false / true | J | CandleReader | gap aware |
+| kcMult | 1.5 | S | CandleReader | kc mult |
+| kcPeriod | 20 | S | CandleReader | kc period |
+| regimeWeightMult | 1.0 / 1.1 | J | ParamLibrary | regime weight mult |
+| relVolPeriod | 20 | J | Calibrator | rel vol period |
+| relVolWeightMult | 1.0 / 0.8 / 1.2 | J | Calibrator | G.1/5.5: FOREX classes RelVolume x0.8 |
+| rsiDivLookback | 40 / 30 | S | ParamLibrary | rsi div lookback |
+| rsiPeriod | 14 | S | ParamLibrary | rsi period |
+| spikeRank | 0.995 | T | Calibrator | spike rank |
+| spikeWaitRank | 0.995 / 0.99 | T | Calibrator | 0.99 for METAL and CRYPTO (5.2.1) |
+| volCautionStrong | false / true | J | ParamLibrary | spikes are common |
+| weekendClosure | true / false | J | InstrumentProfile | weekend closure |
+| widerSpreadTol | false / true | J | InstrumentProfile | wider spread tol |
+| zLookback | 50 | J | ParamLibrary | z lookback |
+| zWeightMult | 1.0 / 1.1 | J | ParamLibrary | z weight mult |
+
+## Part 2 parameters (28)
+
+| Parameter | Value | Tag | Module | Purpose |
+|---|---|---|---|---|
+| breakConfirmBars | 2 | J | StructureEngine | break confirm bars |
+| breakLegFrac | 0.05 | J | StructureEngine | break leg frac |
+| breakMinSpreadMult | 3.0 | J | StructureEngine | break min spread mult |
+| clusterTolFactor | 1.0 | J | StructureEngine | cluster tol factor |
+| exhaustionThresh | 0.60 | J | StructureEngine | exhaustion thresh |
+| flipWindowBars | 60 / 50 / 40 | J | StructureEngine | flip window bars |
+| impulseAmpPct | 0 / 90 | T | StructureEngine | impulse-origin is M15/M30 only |
+| impulseSpeedPct | 0 / 75 | T | StructureEngine | impulse-origin is M15/M30 only |
+| maxZones | 20 / 30 | J | StructureEngine | max zones |
+| minSeparationBars | 5 / 4 / 3 | J | StructureEngine | min separation bars |
+| pivotLeftMain | 4 / 3 | J | StructureEngine | pivot left main |
+| pivotLeftMinor | 2 / 0 | J | StructureEngine | MINOR layer is M5 only |
+| pivotRightMain | 3 | J | StructureEngine | pivot right main |
+| pivotRightMinor | 2 / 0 | J | StructureEngine | MINOR layer is M5 only |
+| rangeMinSwings | 4 | J | StructureEngine | range min swings |
+| reactionMinTested | 0.25 | J | StructureEngine | reaction min tested |
+| reactionWindowBars | 12 / 10 / 8 | J | StructureEngine | reaction window bars |
+| recencyHalfLifeBars | 600 / 400 | J | StructureEngine | recency half life bars |
+| strongReaction | 0.60 | J | StructureEngine | strong reaction |
+| strongTrendThresh | 0.70 | J | StructureEngine | strong trend thresh |
+| sweepLookback | 20 | J | StructureEngine | sweep lookback |
+| swingAmpPctMain | 40 | T | StructureEngine | swing amp pct main |
+| swingAmpPctMinor | 20 / 40 | T | StructureEngine | swing amp pct minor |
+| swingSpreadFloorMult | 5.0 | J | StructureEngine | swing spread floor mult |
+| tfWeightScore | 0.4 / 0.7 / 1.0 | J | StructureEngine | tf weight score |
+| warmupBars | 4000 / 2500 / 1500 | J | StructureEngine | warmup bars |
+| zoneMaxWidthLegFrac | 0.30 | J | StructureEngine | zone max width leg frac |
+| zoneThicknessPct | 60 | T | StructureEngine | zone thickness pct |
+
+## Part 3 parameters (115)
+
+| Parameter | Value | Tag | Module | Purpose |
+|---|---|---|---|---|
+| absProgressHi | 0.15 | J | CandleReader | abs progress hi |
+| absTestsHi | 6 | J | CandleReader | abs tests hi |
+| absTestsLo | 3 | J | CandleReader | abs tests lo |
+| absWickGate | 0.30 | J | CandleReader | abs wick gate |
+| absWickTestsHi | 4 | J | CandleReader | abs wick tests hi |
+| absWickTestsLo | 2 | J | CandleReader | abs wick tests lo |
+| absorptionLookback | 8 / 6 | J | CandleReader | absorption lookback |
+| candleBufferBars | 300 | J | CandleReader | candle buffer bars |
+| climaxCloseGate | 0.50 | J | CandleReader | climax close gate |
+| climaxCloseHi | 0.80 | J | CandleReader | climax close hi |
+| climaxCloseLo | 0.30 | J | CandleReader | climax close lo |
+| climaxEffMin | 0.60 | J | CandleReader | climax eff min |
+| climaxRangeHi | 4.0 | J | CandleReader | climax range hi |
+| climaxRangeLo | 1.8 | J | CandleReader | climax range lo |
+| climaxWickGate | 0.40 | J | CandleReader | climax wick gate |
+| climaxWickHi | 0.70 | J | CandleReader | climax wick hi |
+| climaxWickLo | 0.30 | J | CandleReader | climax wick lo |
+| dispBodyHi | 0.90 | J | CandleReader | disp body hi |
+| dispBodyLo | 0.65 | J | CandleReader | disp body lo |
+| dispNetHi | 1.5 | J | CandleReader | disp net hi |
+| dispPriorBars | 3 | J | CandleReader | disp prior bars |
+| dispRangeHi | 2.0 | J | CandleReader | disp range hi |
+| dispRangeLo | 1.0 | J | CandleReader | disp range lo |
+| displaceBars | 2 | J | CandleReader | displace bars |
+| displacementLegFrac | 0.5 | J | CandleReader | displacement leg frac |
+| dojiBodyRatio | 0.10 | J | CandleReader | doji body ratio |
+| engBodyGate | 0.55 | J | CandleReader | eng body gate |
+| engBodyHi | 0.85 | J | CandleReader | eng body hi |
+| engCloseHi | 0.95 | J | CandleReader | eng close hi |
+| engCloseLo | 0.70 | J | CandleReader | eng close lo |
+| engPrevBodyMin | 0.30 | J | CandleReader | eng prev body min |
+| engRangeHi | 1.6 | J | CandleReader | eng range hi |
+| engRangeLo | 0.9 | J | CandleReader | eng range lo |
+| engRatioGate | 1.2 | J | CandleReader | eng ratio gate |
+| engRatioHi | 2.5 | J | CandleReader | eng ratio hi |
+| evidenceLookbackBars | 6 / 5 / 4 | J | CandleReader | evidence lookback bars |
+| fadeSBodyHi | 0.20 | J | CandleReader | fade s body hi |
+| fadeSBodyLo | 0.03 | J | CandleReader | fade s body lo |
+| fadeSProgHi | 0.20 | J | CandleReader | fade s prog hi |
+| fadeSProgLo | 0.03 | J | CandleReader | fade s prog lo |
+| fadeSWickHi | 0.10 | J | CandleReader | fade s wick hi |
+| fadeSWickLo | 0.02 | J | CandleReader | fade s wick lo |
+| fadingLookbackBars | 5 | J | CandleReader | fading lookback bars |
+| fakeCloseHi | 0.90 | J | CandleReader | fake close hi |
+| fakeCloseLo | 0.50 | J | CandleReader | fake close lo |
+| fakePenHiMult | 1.2 | J | CandleReader | fake pen hi mult |
+| fakePenLoMult | 0.2 | J | CandleReader | fake pen lo mult |
+| fakeWickHi | 0.80 | J | CandleReader | fake wick hi |
+| fakeWickLo | 0.40 | J | CandleReader | fake wick lo |
+| followWindowBars | 4 / 3 | J | CandleReader | follow window bars |
+| indecBodyLo | 0.05 | J | CandleReader | indec body lo |
+| indecBodyMax | 0.30 | J | CandleReader | indec body max |
+| indecWickMin | 0.25 | J | CandleReader | indec wick min |
+| locFloor | 0.15 | J | CandleReader | loc floor |
+| locProximityMult | 1.0 | J | CandleReader | loc proximity mult |
+| locWtExhaustion | 0.15 | J | CandleReader | loc wt exhaustion |
+| locWtPriorMove | 0.20 | J | CandleReader | loc wt prior move |
+| locWtSweep | 0.10 | J | CandleReader | loc wt sweep |
+| locWtZone | 0.55 | J | CandleReader | loc wt zone |
+| localMedianWindow | 20 | T | CandleReader | local median window |
+| maxBarGapPeriods | 3 | J | CandleReader | max bar gap periods |
+| maxSweepPenLegs | 1.0 | J | CandleReader | max sweep pen legs |
+| minStoryStrength | 0.35 | J | CandleReader | min story strength |
+| minSweepPenMult | 2.0 | T | CandleReader | min sweep pen mult |
+| momBodyGate | 0.65 | J | CandleReader | mom body gate |
+| momBodyHi | 0.90 | J | CandleReader | mom body hi |
+| momCloseGate | 0.80 | J | CandleReader | mom close gate |
+| momCloseHi | 1.0 | J | CandleReader | mom close hi |
+| momRangeGate | 1.0 | J | CandleReader | mom range gate |
+| momRangeHi | 2.0 | J | CandleReader | mom range hi |
+| priorMoveBars | 12 / 10 / 8 | J | CandleReader | prior move bars |
+| priorMoveMinLegs | 0.5 | J | CandleReader | prior move min legs |
+| rejBodyMax | 0.35 | J | CandleReader | rej body max |
+| rejCloseHi | 0.95 | J | CandleReader | rej close hi |
+| rejCloseLo | 0.60 | J | CandleReader | rej close lo |
+| rejRangeHi | 1.5 | J | CandleReader | rej range hi |
+| rejRangeLo | 0.8 | J | CandleReader | rej range lo |
+| rejRankHi | 0.95 | T | CandleReader | rej rank hi |
+| rejRankLo | 0.50 | T | CandleReader | rej rank lo |
+| rejWickHi | 0.85 | J | CandleReader | rej wick hi |
+| rejWickLo | 0.55 | J | CandleReader | rej wick lo |
+| starC0BodyMin | 0.50 | J | CandleReader | star c0 body min |
+| starC1BodyMax | 0.30 | J | CandleReader | star c1 body max |
+| starC1Lo | 0.05 | J | CandleReader | star c1 lo |
+| starC2BodyMin | 0.55 | J | CandleReader | star c2 body min |
+| starC2Hi | 0.85 | J | CandleReader | star c2 hi |
+| starCloseHi | 0.95 | J | CandleReader | star close hi |
+| starCloseLo | 0.65 | J | CandleReader | star close lo |
+| sweepPenHiMult | 1.5 | J | CandleReader | sweep pen hi mult |
+| sweepReturnBars | 2 | J | CandleReader | sweep return bars |
+| sweepWickHi | 0.70 | J | CandleReader | sweep wick hi |
+| sweepWickLo | 0.30 | J | CandleReader | sweep wick lo |
+| tbBodyHi | 0.80 | J | CandleReader | tb body hi |
+| tbBodyLo | 0.40 | J | CandleReader | tb body lo |
+| tbCloseHi | 0.95 | J | CandleReader | tb close hi |
+| tbCloseLo | 0.65 | J | CandleReader | tb close lo |
+| tbFullGain | 1.0 | J | CandleReader | tb full gain |
+| tbHalfGain | 0.5 | J | CandleReader | tb half gain |
+| twBodyHi | 0.80 | J | CandleReader | tw body hi |
+| twBodyLo | 0.40 | J | CandleReader | tw body lo |
+| twCloseHi | 0.95 | J | CandleReader | tw close hi |
+| twCloseLo | 0.60 | J | CandleReader | tw close lo |
+| twTolSpreadMult | 1.5 | J | CandleReader | tw tol spread mult |
+| twTolThickMult | 0.25 | J | CandleReader | tw tol thick mult |
+| wtAbsorption | 0.70 | J | CandleReader | wt absorption |
+| wtClimax | 0.90 | J | CandleReader | wt climax |
+| wtDisplacement | 0.90 | J | CandleReader | wt displacement |
+| wtEngulfing | 0.80 | J | CandleReader | wt engulfing |
+| wtFading | 0.60 | J | CandleReader | wt fading |
+| wtInsideFakeout | 0.80 | J | CandleReader | wt inside fakeout |
+| wtRejection | 0.80 | J | CandleReader | wt rejection |
+| wtStar | 0.90 | J | CandleReader | wt star |
+| wtSweep | 1.00 | J | CandleReader | wt sweep |
+| wtThreeBar | 0.70 | J | CandleReader | wt three bar |
+| wtTweezer | 0.60 | J | CandleReader | wt tweezer |
+
+## Part 4 parameters (53)
+
+| Parameter | Value | Tag | Module | Purpose |
+|---|---|---|---|---|
+| alignAgainst | 0.20 | J | ReversalSM | alignment score when against (0.20) |
+| alignAgainstStrong | 0.0 | J | ReversalSM | alignment score when against a strong trend (0.0) |
+| alignNeutral | 0.55 | J | ReversalSM | alignment score when neutral (0.55) |
+| alignSupports | 1.0 | J | ReversalSM | alignment score when higher timeframe supports (1.0) |
+| approachDistanceLegs | 0.6 | J | ReversalSM | distance from the last swing where the prior move began (x median M15 leg) |
+| blendIND | 0.30 | J | ReversalSM | weight of the indicator part of confidence (0.30) |
+| blendPA | 0.70 | J | ReversalSM | weight of the candle-evidence part of confidence (0.70) |
+| brWeightImpulse | 0.55 | J | ReversalSM | break-risk weight: fresh impulse (0.55) |
+| brWeightUsedUp | 0.20 | J | ReversalSM | break-risk weight: move already used up (0.20) |
+| brWeightWeakened | 0.25 | J | ReversalSM | break-risk weight: weakened structure (0.25) |
+| candidateMinRaw | 0.45 | J | ReversalSM | minimum raw candidate score (0.45) when the anchor is SOFT |
+| candidateThreshold | 45.0 | J | ReversalSM | candidate confidence threshold (45) |
+| clutterRangeLegs | 1.0 | J | ReversalSM | range size below which extra structures are clutter (1.0) |
+| confirmThreshold | 65.0 | J | ReversalSM | confirmation confidence threshold (65); +thresholdAdd = the effective one |
+| confirmWindowBars | 36 | J | ReversalSM | how far back to look for the structure proof (36 M5) |
+| confirmedHoldBars | 12 | J | ReversalSM | confirmation holds only while the latest close is above the level (12 M5) |
+| conflictMargin | 10 | J | ReversalSM | minimum confidence gap to lose to another setup (10 points) |
+| evidM15 | 0.45 | J | ReversalSM | M15 evidence weight (0.45) |
+| evidM30 | 0.20 | J | ReversalSM | M30 evidence weight (0.20) |
+| evidM5 | 0.35 | J | ReversalSM | M5 evidence weight (0.35) |
+| failureCooldownBars | 24 | J | ReversalSM | no new setup in that direction for this long after a failure (24) |
+| fibHigh | 0.618 | S | ReversalSM | pullback band upper bound - 61.8% (S) |
+| fibLapse | 0.786 | S | ReversalSM | pullback band lapse limit - 78.6% (S) |
+| fibLow | 0.382 | S | ReversalSM | pullback band lower bound - 38.2% (S) |
+| indicatorWaitMaxBars | 6 | J | ReversalSM | maximum duration of an indicator wait (6 M5) |
+| maxSetupsPerDirection | 3 | J | ReversalSM | maximum live setups per direction |
+| maxThresholdAdd | 20 | J | ReversalSM | caution cannot raise the threshold by more than this (20) |
+| newsWindowMinutes | 15 | J | ReversalSM | wait around high-impact news (15, live only) |
+| reactionBars | 12 | J | ReversalSM | speed factor: reaction must start within this many bars (12) |
+| reactionFastBars | 6 | J | ReversalSM | full speed points if the reaction starts within this many bars (6) |
+| reactionMinLegs | 0.5 | J | ReversalSM | minimum displacement leg after the break (0.5) |
+| repeatFailureBlockBars | 36 | J | ReversalSM | pause after three failures in the window (36 M5) |
+| repeatFailureWindowBars | 144 | J | ReversalSM | window for counting repeated failures (144 M5) |
+| retestProximityMult | 1.0 | J | ReversalSM | retest proximity = 1.0 x zone thickness ref (M5) |
+| retestWindowBars | 24 | J | ReversalSM | how long the retest counts (24 M5) |
+| shadowLossR | 1.0 | J | ReversalSM | shadow ledger loss size (-1.0R) |
+| shadowWinR | 1.5 | J | ReversalSM | shadow ledger win size (+1.5R) |
+| shadowWindowBars | 48 | J | ReversalSM | how far back the shadow ledger looks (48 M5) |
+| spikeCooldownBars | 3 | J | ReversalSM | temp wait after a single-bar spike (3 M5) |
+| structM15Main | 1.0 | J | ReversalSM | structure-break points for an M15 main break (1.0) |
+| structM5Main | 0.8 | J | ReversalSM | structure-break points for an M5 main break (0.8) |
+| structMinor | 0.5 | J | ReversalSM | structure-break points for an M5 minor break (0.5) |
+| tierACutoff | 75.0 | J | ReversalSM | tier A confidence cutoff (75) |
+| tierAPlusCutoff | 85.0 | J | ReversalSM | tier A+ confidence cutoff (85) |
+| usedUpWindowBars | 24 | J | ReversalSM | how far back to count displacement in the opposite leg (24 M15) |
+| watchMaxBars | 144 | J | ReversalSM | how long a watching setup may stay without an extreme |
+| wtC1 | 18.0 | J | ReversalSM | candidate factor weight: location quality (18) |
+| wtC2 | 12.0 | J | ReversalSM | candidate factor weight: something to reverse (12) |
+| wtC3 | 15.0 | J | ReversalSM | candidate factor weight: candle evidence (15) |
+| wtC4 | 20.0 | J | ReversalSM | candidate factor weight: structure break (20) |
+| wtC5 | 12.0 | J | ReversalSM | candidate factor weight: follow-through speed (12) |
+| wtC6 | 8.0 | J | ReversalSM | candidate factor weight: retest (8) |
+| wtC7 | 15.0 | J | ReversalSM | candidate factor weight: higher-timeframe alignment (15) |
+
+## Part 4 code constants (not ParamLibrary fields, J-tagged)
+
+Location quality table (4.3.4): MAJOR / STRONG / NORMAL / SOFT -> confirm threshold add -3 / 0 / +5 / +8; extra proofs 0 / 0 / +1 / +1; risk multiplier 1.00 / 1.00 / 0.75 / 0.50.
+
+Caution ledger (4.7.3): AGAINST_STRONG +15/+1 proof (P1 must be M15 main)/0.50; AGAINST +8/0/0.75; break risk >= 0.7 +5/0/1.00; clutter >= 3 +5/0/1.00; first failure +10/0/1.00. Combining: thresholdAdd = clamp(sum, -3, 20), extraProofs = min(sum, 2), riskMult = max(product, 0.25).
+
+Shadow audit (4.7.5): win +1.5R, loss -1.0R, window 48 M5 bars (fields registered above). Decision guide: >50% win rate at 30+ samples = block too hard, <35% = protective (J).
