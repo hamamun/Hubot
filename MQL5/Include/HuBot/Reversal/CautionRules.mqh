@@ -86,7 +86,7 @@ public:
    //|  - alignment AGAINST / AGAINST_STRONG                            |
    //|  - break risk >= 0.7, clutter >= 3                               |
    //|  - first failure at this anchor within FailureCooldownBars       |
-   //|  - indicator caution (Part 5 stub returns 0 / 1.0)               |
+   //|  - indicator caution (Part 5 SHB_IndicatorResult, capped 5.8)    |
    //|  - account caution (Part 7 stub returns 0 / 1.0; bypass D82 is  |
  //|    applied by the caller, which passes 0/1.0 when bypassed)     |
    //+------------------------------------------------------------------+
@@ -150,7 +150,7 @@ public:
          parts += " fail+" + IntegerToString(failAdd);
         }
 
-      //--- indicator caution (Part 5; stub = 0 / 1.0)
+      //--- indicator caution (Part 5: thresholdAdd / riskMult from the aggregator)
       sumAdd += indAdd;
       product *= indRisk;
       if(indAdd != 0 || indRisk != 1.0)

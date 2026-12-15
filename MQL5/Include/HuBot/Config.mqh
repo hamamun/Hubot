@@ -356,6 +356,65 @@ struct SHB_Params
    int               shadowWindowBars;    // 48 M5 (J)
    double            shadowWinR;          // +1.5R (J)
    double            shadowLossR;         // -1.0R (J)
+   //--- Part 5 table (section 5.13) ----------------------------------
+   int               rsiDivMin;             // 3 (J)
+   double            atrRankDead;           // 0.15 (J)
+   double            atrRankHigh;           // 0.85 (J)
+   double            atrRankCaution;        // 0.97 (J)
+   double            atrPeakFalling;        // 0.90 (J)
+   double            atrPeakRising;         // 0.97 (J)
+   double            emaPullbackMaxLegs;    // 1.0 (J)
+   double            ema200MaxLegs;         // 0.5 (J)
+   double            emaSlopeRank;          // 0.75 (J)
+   double            zStretchLo;            // 1.0 (J)
+   double            zStretchHi;            // 3.0 (J)
+   double            zChase;                // 2.5 (J)
+   double            zMixM15;               // 0.6 (J)
+   double            regimeTrendLo;         // 0.3 (J)
+   double            regimeTrendHi;         // 0.9 (J)
+   double            regimeRangeLo;         // 0.2 (J)
+   double            regimeRangeHi;         // 0.6 (J)
+   double            regimeLowRank;         // 0.2 (J)
+   double            regimeCautionRank;     // 0.9 (J)
+   double            relVolSpikeLo;         // 1.3 (J)
+   double            relVolSpikeHi;         // 3.0 (J)
+   double            relVolDryLo;           // 0.5 (J)
+   double            relVolDryHi;           // 0.9 (J)
+   double            relVolFollowLo;        // 1.0 (J)
+   double            relVolFollowHi;        // 2.0 (J)
+   double            relVolPressLo;         // 1.5 (J)
+   double            relVolPressHi;         // 3.0 (J)
+   double            relVolWSpike;          // 0.40 (J)
+   double            relVolWDry;            // 0.25 (J)
+   double            relVolWFollow;         // 0.35 (J)
+   double            relVolWPressure;       // -0.40 (J)
+   double            sqReentryLo;           // 0.10 (J)
+   double            sqReentryOk;           // 0.20 (J)
+   int               sqBandWalkMin;         // 3 (J)
+   int               sqBandWindow;          // 5 (J)
+   int               sqSqueezeLook;         // 10 (J)
+   int               sqSqueezeNeed;         // 6 (J)
+   int               sqSqueezeEnd;          // 5 (J)
+   double            sqWReentry;            // 0.6 (J)
+   double            sqWReleaseWith;        // 0.3 (J)
+   double            sqWReleaseAgainst;     // -0.4 (J)
+   double            sqWBandWalk;           // -0.4 (J)
+   double            indWVolatility;        // 5 (J)
+   double            indWEMA;               // 20 (J)
+   double            indWZScore;            // 20 (J)
+   double            indWRSIDiv;            // 20 (J)
+   double            indWRegime;            // 15 (J)
+   double            indWRelVolume;         // 10 (J)
+   double            indWSqueeze;           // 10 (J)
+   double            indSupportLevel;       // 0.3 (J)
+   double            indOpposeLevel;        // -0.3 (J)
+   int               maxIndThresholdAdd;    // 10 (J)
+   double            indMinRiskMult;        // 0.60 (J)
+   int               indDisagreeAdd;        // 5 (J)
+   int               indRegimeAdd;          // 5 (J)
+   double            indRegimeRisk;         // 0.75 (J)
+   int               indVolCautionAdd;      // 3 (J)
+   double            indVolCautionRisk;     // 0.75 (J)
   };
 
 //+------------------------------------------------------------------+
@@ -802,7 +861,7 @@ struct SHB_RealityCheck
   };
 
 //+------------------------------------------------------------------+
-//| Part 4 section 4.6 - indicator layer interface (stub until P.5)  |
+//| Part 4 section 4.6 - indicator layer interface (Part 5 fills it) |
 //+------------------------------------------------------------------+
 struct SHB_IndicatorResult
   {
@@ -817,6 +876,28 @@ struct SHB_IndicatorResult
    int    opposeCount;  // Part 5: indicators with s <= -0.3
    int    naMask;       // Part 5: bit i set if indicator i was not applicable
   };
+
+//--- Part 5: indicator layer (5.11) -------------------------------------
+enum ENUM_HB_IND { HB_IND_VOLATILITY = 0, HB_IND_EMA, HB_IND_ZSCORE, HB_IND_RSIDIV,
+                   HB_IND_REGIME, HB_IND_RELVOLUME, HB_IND_SQUEEZE, HB_IND_COUNT };
+
+struct SHB_ConfOutput
+  {
+   bool   applicable;     // false = NA (score 0)
+   double score;          // -1..+1 for the setup's direction
+   int    waitMask;       // HB_WAIT_INDICATOR only from Volatility (5.7)
+   int    thresholdAdd;   // caution points from this indicator (5.8)
+   double riskMult;       // caution risk multiplier (1.0 = none)
+   string note;           // short reason for the log
+  };
+
+//--- developer-only ablation switch (5.12): bit i set disables indicator i
+//|  (its weight becomes 0). Release builds MUST keep this 0.
+#define HB_ABLATE_MASK    0
+
+//--- test hook (5.15 test 11): >= 0 forces IND to this value so the Part 4
+//|  examples can be re-checked with a fixed indicator score; -1 = normal
+#define HB_FORCE_IND_VALUE (-1)
 
 struct SHB_Setup
   {
@@ -837,6 +918,7 @@ struct SHB_Setup
    int      proofMask, waitMask, cautionMask;
    double   comp[7];                   // c1..c7 (0..1)
    double   paScore, indScore, confidence;
+   double   indS[7];                  // Part 5: s1..s7 at the last refresh (4.15 CSV)
    ENUM_HB_TIER tier;
    int      supportingStoryIds[8];
    int      supportingCount;

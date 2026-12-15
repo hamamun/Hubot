@@ -27,7 +27,10 @@ class CHB_ConfAggregator
   {
 private:
    CHB_Logger *m_log;
-   bool        m_stubLogged;
+   CHB_ParamLibrary *m_lib;
+   ENUM_HB_INSTRUMENT_CLASS m_cls;
+   CHB_StructureEngine *m_structure;
+   CHB_CandleReader    *m_candles;
    //--- typed owners (deleted by exact type - no virtual destructors needed)
    CHB_Conf_Volatility *m_cATR;
    CHB_Conf_EMA           *m_cEMA;
@@ -43,7 +46,8 @@ public:
    CHB_ConfAggregator()
      {
       m_log = NULL;
-      m_stubLogged = false;
+      m_lib = NULL;
+      m_cls = HB_CLASS_OTHER;
       m_cATR = NULL; m_cEMA = NULL; m_cZ = NULL; m_cRSI = NULL;
       m_cREG = NULL; m_cRV = NULL; m_cSQ = NULL;
       for(int i = 0; i < HB_CONF_COUNT; i++)
@@ -51,37 +55,131 @@ public:
      }
 
    //+------------------------------------------------------------------+
-   //| Part 4 section 4.6: the fixed indicator interface. Until Part 5  |
-   //| is built this is the STUB: score 50 (neutral), no wait, no       |
-   //| caution, logged once as "IND STUB" so it is obvious in the log.  |
+   //| Part 5 (5.6/5.7/5.8): IND = clamp(50 + 50 x sum(w*s)/W, 0, 100) |
+   //| with class modifiers, ablation, waits, caution and caps.         |
    //+------------------------------------------------------------------+
    SHB_IndicatorResult Evaluate(const int direction, const SHB_Setup &setup)
      {
       SHB_IndicatorResult r;
-      r.score         = 50.0;
-      r.waitMask      = 0;
-      r.thresholdAdd  = 0;
-      r.riskMult      = 1.0;
-      r.reasons       = "IND STUB (Part 5 not built)";
-      r.breakdown     = "stub: neutral 50";
-      r.supportCount  = 0;
-      r.opposeCount   = 0;
-      r.naMask        = 0;
+      r.score        = 50.0;
+      r.waitMask     = 0;
+      r.thresholdAdd = 0;
+      r.riskMult     = 1.0;
+      r.reasons      = "";
+      r.breakdown    = "";
+      r.supportCount = 0;
+      r.opposeCount  = 0;
+      r.naMask       = 0;
       for(int i = 0; i < 7; i++)
          r.s[i] = 0.0;
-      if(m_log != NULL && !m_stubLogged)
+      if(m_lib == NULL)
+         return(r);                            // not inited: neutral 50 (5.6)
+      const SHB_Params p = m_lib.Get(m_cls, PERIOD_M15);
+      double w[HB_CONF_COUNT];
+      w[HB_IND_VOLATILITY] = p.indWVolatility;
+      w[HB_IND_EMA]        = p.indWEMA;
+      w[HB_IND_ZSCORE]     = p.indWZScore;
+      w[HB_IND_RSIDIV]     = p.indWRSIDiv;
+      w[HB_IND_REGIME]     = p.indWRegime;
+      w[HB_IND_RELVOLUME]  = p.indWRelVolume;
+      w[HB_IND_SQUEEZE]    = p.indWSqueeze;
+      //--- class modifiers (5.5), then W = sum of enabled weights (5.6)
+      if(m_cls == HB_CLASS_FOREX_MAJOR || m_cls == HB_CLASS_FOREX_MINOR ||
+         m_cls == HB_CLASS_FOREX_EXOTIC)
+         w[HB_IND_RELVOLUME] *= 0.8;
+      if(m_cls == HB_CLASS_INDEX || m_cls == HB_CLASS_STOCK)
+         w[HB_IND_RELVOLUME] *= 1.2;
+      if(m_cls == HB_CLASS_CRYPTO)
         {
-         m_log.Info("IND STUB score=50 dir=" + IntegerToString(direction)
-                    + " (Part 5 indicator layer not built yet)");
-         m_stubLogged = true;
+         w[HB_IND_REGIME] *= 1.1;
+         w[HB_IND_ZSCORE] *= 1.1;
         }
+      double num = 0.0, W = 0.0;
+      int    wait = 0, tac = 0;
+      double rm = 1.0;
+      string parts[HB_CONF_COUNT];
+      string lab[HB_CONF_COUNT] = {"Vol", "EMA", "Z", "RSIDiv", "Regime", "RelVol", "Squeeze"};
+      for(int i = 0; i < HB_CONF_COUNT; i++)
+        {
+         //--- ablation (5.12): bit i set -> weight 0; release builds mask = 0
+         if(((HB_ABLATE_MASK >> i) & 1) != 0)
+            w[i] = 0.0;
+         SHB_ConfOutput o;
+         HB_ConfReset(o);
+         if(m_items[i] != NULL)
+            m_items[i].Evaluate(direction, setup, o);
+         r.s[i] = (o.applicable ? o.score : 0.0);
+         if(!o.applicable)
+           {
+            r.naMask |= (1 << i);
+            parts[i] = lab[i] + " NA";
+           }
+         else
+            parts[i] = lab[i] + " " + DoubleToString(o.score, 2)
+                       + (o.note == "" ? "" : " (" + o.note + ")");
+         num += w[i] * r.s[i];                 // NA contributes 0 through its weight
+         W   += w[i];
+         wait |= o.waitMask;
+         tac  += o.thresholdAdd;
+         rm   *= o.riskMult;
+         if(r.s[i] >= 0.3)  r.supportCount++;
+         if(r.s[i] <= -0.3) r.opposeCount++;
+        }
+      double ind = (W > 0.0 ? 50.0 + 50.0 * num / W : 50.0);   // all NA -> exactly 50
+      ind = MathMax(0.0, MathMin(100.0, ind));
+      //--- agreement caution (5.8): disagreeing crowd, risk unchanged
+      if(r.opposeCount >= 3)
+         tac += p.indDisagreeAdd;               // +5, riskMult 1.00
+      //--- caps (5.8)
+      if(tac > p.maxIndThresholdAdd)
+         tac = p.maxIndThresholdAdd;            // at most 10
+      if(rm < p.indMinRiskMult)
+         rm = p.indMinRiskMult;                 // never below 0.60
+      r.waitMask     = wait;
+      r.thresholdAdd = tac;
+      r.riskMult     = rm;
+      //--- test-11 hook (5.15): force IND, side effects off for reproducibility
+      if(HB_FORCE_IND_VALUE >= 0)
+        {
+         r.score        = (double)HB_FORCE_IND_VALUE;
+         r.waitMask     = 0;
+         r.thresholdAdd = 0;
+         r.riskMult     = 1.0;
+        }
+      else
+         r.score = ind;
+      r.breakdown = "IND " + DoubleToString(r.score, 1) + " [";
+      for(int i = 0; i < HB_CONF_COUNT; i++)
+         r.breakdown += (i > 0 ? ", " : "") + parts[i];
+      r.breakdown += "]";
+      r.reasons = "";
+      if(HB_FORCE_IND_VALUE < 0)                // forced runs: no side effects to report
+        {
+         if(wait != 0)
+            r.reasons = "HV-wait";
+         if(r.opposeCount >= 3)
+            r.reasons += (r.reasons == "" ? "" : " ") + "disagree+" + IntegerToString(p.indDisagreeAdd);
+         if(tac > 0)
+            r.reasons += (r.reasons == "" ? "" : " ") + "indCaution=" + IntegerToString(tac);
+         if(rm < 1.0)
+            r.reasons += (r.reasons == "" ? "" : " ") + "risk=" + DoubleToString(rm, 2);
+        }
+      if(m_log != NULL)
+         m_log.Info(r.breakdown + " dir=" + IntegerToString(direction)
+                    + " setup=" + IntegerToString(setup.id)
+                    + (r.reasons == "" ? "" : " (" + r.reasons + ")"));
       return(r);
      }
 
    bool Init(CHB_DataManager *data, CHB_InstrumentProfile *prof, CHB_ParamLibrary *lib,
-             CHB_Calibrator *cal, CHB_Logger *log)
+             CHB_Calibrator *cal, CHB_Logger *log,
+             CHB_StructureEngine *structure, CHB_CandleReader *candles)
      {
-      m_log = log;
+      m_log       = log;
+      m_lib       = lib;
+      m_cls       = (prof != NULL ? prof.Class() : HB_CLASS_OTHER);
+      m_structure = structure;
+      m_candles   = candles;
       m_cATR = new CHB_Conf_Volatility();
       m_cEMA = new CHB_Conf_EMA();
       m_cZ   = new CHB_Conf_ZScore();
@@ -98,7 +196,7 @@ public:
       m_items[6] = m_cSQ;
       bool ok = true;
       for(int i = 0; i < HB_CONF_COUNT; i++)
-         if(!m_items[i].Init(data, prof, lib, cal, log))
+         if(!m_items[i].Init(data, prof, lib, cal, log, structure, candles))
             ok = false;
       if(ok && m_log != NULL)
          m_log.Debug("ConfAggregator: 7 confirmations initialized");

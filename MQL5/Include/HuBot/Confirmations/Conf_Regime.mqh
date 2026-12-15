@@ -14,6 +14,10 @@
 class CHB_Conf_Regime : public CHB_IConfirmation
   {
 private:
+   CHB_InstrumentProfile *m_prof;
+   CHB_StructureEngine  *m_structure;
+   CHB_CandleReader     *m_candles;
+   CHB_Calibrator   *m_cal;
    CHB_DataManager  *m_data;
    CHB_ParamLibrary *m_lib;
    CHB_Logger       *m_log;
@@ -33,7 +37,7 @@ private:
 public:
    CHB_Conf_Regime()
      {
-      m_data = NULL; m_lib = NULL; m_log = NULL; m_cls = HB_CLASS_OTHER;
+      m_data = NULL; m_lib = NULL; m_log = NULL; m_cls = HB_CLASS_OTHER; m_cal = NULL;
       for(int t = 0; t < HB_TF_COUNT; t++)
         {
          m_close[t] = NULL; m_er[t] = 0.0; m_have[t] = 0; m_period[t] = 10;
@@ -43,9 +47,14 @@ public:
    string Name() const { return("Regime"); }
 
    bool Init(CHB_DataManager *data, CHB_InstrumentProfile *prof, CHB_ParamLibrary *lib,
-             CHB_Calibrator *cal, CHB_Logger *log)
+             CHB_Calibrator *cal, CHB_Logger *log,
+             CHB_StructureEngine *structure, CHB_CandleReader *candles)
      {
       m_data = data;
+      m_cal  = cal;
+      m_prof      = prof;
+      m_structure = structure;
+      m_candles   = candles;
       m_lib  = lib;
       m_log  = log;
       if(m_data == NULL || m_lib == NULL)
@@ -90,6 +99,52 @@ public:
      }
 
    double ER(const int t) const { return(t >= 0 && t < HB_TF_COUNT ? m_er[t] : 0.0); }
+
+   //--- Part 5 (5.2.5): efficiency ratio by reversal class + trend caution
+   bool Evaluate(const int direction, const SHB_Setup &setup, SHB_ConfOutput &out) const override
+     {
+      HB_ConfReset(out);
+      if(m_cal == NULL || m_lib == NULL)
+         return(true);
+      if(m_have[2] != 1 || !m_cal.Ready(2))
+         return(true);                          // NA
+      const SHB_Params p = m_lib.Get(m_cls, PERIOD_M30);
+      const double erRank = m_cal.RankER(2, m_er[2]);
+      if(erRank < 0.0)
+         return(true);                          // distribution not built
+      double s = 0.0;
+      string note = "";
+      if(setup.reversalClass == HB_RCLASS_COUNTER_TREND)
+        {
+         s = 0.5 - HB_Norm(erRank, p.regimeTrendLo, p.regimeTrendHi);
+         note = "counter";
+        }
+      else if(setup.reversalClass == HB_RCLASS_RANGE_FADE)
+        {
+         s = 0.5 * (1.0 - HB_Norm(erRank, p.regimeRangeLo, p.regimeRangeHi));
+         note = "range";
+        }
+      else if(setup.reversalClass == HB_RCLASS_WITH_TREND)
+        {
+         s = (erRank < p.regimeLowRank ? -0.2 : 0.0);
+         note = "with";
+        }
+      else
+         note = "neutral";
+      //--- caution (5.8): clean-trend counter setups; suppressed when the
+      //| alignment already cautions (AGAINST / AGAINST_STRONG)
+      if(setup.reversalClass == HB_RCLASS_COUNTER_TREND && erRank >= p.regimeCautionRank &&
+         (setup.alignment == HB_ALIGN_NEUTRAL || setup.alignment == HB_ALIGN_SUPPORTS))
+        {
+         out.thresholdAdd = p.indRegimeAdd;     // +5
+         out.riskMult     = p.indRegimeRisk;    // 0.75
+         note            += " caution";
+        }
+      out.applicable = true;
+      out.score      = s;
+      out.note       = note + " erRank=" + DoubleToString(erRank, 2);
+      return(true);
+     }
 
    string Describe() const
      {
