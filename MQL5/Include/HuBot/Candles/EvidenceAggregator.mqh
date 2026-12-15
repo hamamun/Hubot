@@ -111,7 +111,7 @@ public:
       int lookback = (lookbackBars > 0 ? lookbackBars : p.evidenceLookbackBars);
 
       //--- gather this direction's stories inside the window, no FAILED (3.5)
-      SHB_Story all[];
+      SHB_Story all[64];
       int na = m_tracker.GetStories(t, lookback, all, 64);
       int n = 0;
       for(int i = 0; i < na; i++)
