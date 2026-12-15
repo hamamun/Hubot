@@ -818,8 +818,8 @@ public:
    //--- funnel counters for the OnTester report (4.15)
    void FunnelCounts(int &created, int &w2c, int &c2f, int &confExp,
                      int &inv, int &exp, int &closed,
-                     int tierN[], double tierSum[],
-                     int waitHit[], int cautHit[])
+                     int &tierN[], double &tierSum[],
+                     int &waitHit[], int &cautHit[])
      {
       created = m_fCreated; w2c = m_fW2C; c2f = m_fC2F;
       confExp = m_fConfExpired; inv = m_fInv; exp = m_fExpired; closed = m_fClosed;
