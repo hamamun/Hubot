@@ -183,18 +183,15 @@ public:
          else if(dd < -tol && mrd <= -mn)
             rr = -0.3;
          //--- oversold / overbought bonus at the extreme (5.2.4)
-         if((d > 0 && a[0] <= 30.0) || (d < 0 && a[0] >= 70.0))
+         if((d > 0 && a[0] <= p.rsiOversold) || (d < 0 && a[0] >= p.rsiOverbought))
             rr += 0.2;
          rTF[t] = rr;
          have[t] = true;
         }
       if(!have[0] && !have[1])
          return(true);
-      double mix;
-      if(have[0] && have[1])
-         mix = 0.6 * rTF[1] + 0.4 * rTF[0];
-      else
-         mix = (have[1] ? rTF[1] : rTF[0]);     // one NA: use the other
+      //--- NA timeframe = 0 with its weight kept (5.1 principle 4)
+      const double mix = 0.6 * rTF[1] + 0.4 * rTF[0];
       out.applicable = true;
       out.score      = HB_Clamp(mix, -0.3, 1.0);
       out.note       = (have[1] ? "M15=" + DoubleToString(rTF[1], 2) : "M15=NA")

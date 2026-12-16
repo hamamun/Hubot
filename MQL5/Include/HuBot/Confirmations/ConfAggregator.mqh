@@ -60,6 +60,7 @@ public:
    //+------------------------------------------------------------------+
    SHB_IndicatorResult Evaluate(const int direction, const SHB_Setup &setup)
      {
+      const uint t0 = GetTickCount();
       SHB_IndicatorResult r;
       r.score        = 50.0;
       r.waitMask     = 0;
@@ -83,17 +84,11 @@ public:
       w[HB_IND_REGIME]     = p.indWRegime;
       w[HB_IND_RELVOLUME]  = p.indWRelVolume;
       w[HB_IND_SQUEEZE]    = p.indWSqueeze;
-      //--- class modifiers (5.5), then W = sum of enabled weights (5.6)
-      if(m_cls == HB_CLASS_FOREX_MAJOR || m_cls == HB_CLASS_FOREX_MINOR ||
-         m_cls == HB_CLASS_FOREX_EXOTIC)
-         w[HB_IND_RELVOLUME] *= 0.8;
-      if(m_cls == HB_CLASS_INDEX || m_cls == HB_CLASS_STOCK)
-         w[HB_IND_RELVOLUME] *= 1.2;
-      if(m_cls == HB_CLASS_CRYPTO)
-        {
-         w[HB_IND_REGIME] *= 1.1;
-         w[HB_IND_ZSCORE] *= 1.1;
-        }
+      //--- class modifiers (5.5) via the library multipliers (G.1), then
+      //|  W = sum of enabled weights (5.6)
+      w[HB_IND_RELVOLUME] *= p.relVolWeightMult;   // 0.8 forex / 1.2 index+stock
+      w[HB_IND_REGIME]    *= p.regimeWeightMult;   // 1.1 crypto
+      w[HB_IND_ZSCORE]    *= p.zWeightMult;        // 1.1 crypto
       double num = 0.0, W = 0.0;
       int    wait = 0, tac = 0;
       double rm = 1.0;
@@ -167,7 +162,8 @@ public:
       if(m_log != NULL)
          m_log.Info(r.breakdown + " dir=" + IntegerToString(direction)
                     + " setup=" + IntegerToString(setup.id)
-                    + (r.reasons == "" ? "" : " (" + r.reasons + ")"));
+                    + (r.reasons == "" ? "" : " (" + r.reasons + ")")
+                    + " " + IntegerToString((int)(GetTickCount() - t0)) + "ms");
       return(r);
      }
 
@@ -206,9 +202,13 @@ public:
    //--- refresh all seven once per closed bar of `tf` (F.2)
    void Update(const ENUM_TIMEFRAMES tf)
      {
+      const uint t0 = GetTickCount();
       for(int i = 0; i < HB_CONF_COUNT; i++)
          if(m_items[i] != NULL)
             m_items[i].Update(tf);
+      if(m_log != NULL)
+         m_log.Debug("IND update " + EnumToString(tf) + " "
+                     + IntegerToString((int)(GetTickCount() - t0)) + "ms");
      }
 
    CHB_IConfirmation *Get(const int i) const

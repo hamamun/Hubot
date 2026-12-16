@@ -200,7 +200,7 @@ public:
                     {
                      SHB_Candle cp;
                      if(m_candles.GetCandle(tf, k + 1, cp))
-                        follow = cp.volRel;
+                        follow = HB_Norm(cp.volRel, p.relVolFollowLo, p.relVolFollowHi);
                      break;
                     }
               }
@@ -241,8 +241,8 @@ public:
         }
       if(!have[0] && !have[1])
          return(true);
-      const double mix = (have[0] && have[1] ? 0.5 * (sTF[0] + sTF[1])
-                                             : (have[1] ? sTF[1] : sTF[0]));
+      //--- NA timeframe = 0 with its weight kept (5.1 principle 4)
+      const double mix = 0.5 * (sTF[0] + sTF[1]);
       out.applicable = true;
       out.score      = mix;
       out.note       = (have[1] ? "M15=" + DoubleToString(sTF[1], 2) : "M15=NA")
