@@ -49,7 +49,7 @@ public:
    //+------------------------------------------------------------------+
    void SetWait(SHB_Setup &s, const int bit, const int bars, const datetime now)
      {
-      datetime until = now + bars * 60;
+      datetime until = now + bars * PeriodSeconds(PERIOD_M5);  // M5 bars (4.7.2 / 5.7)
       s.waitMask |= bit;
       if(until > s.waitUntilTime)
          s.waitUntilTime = until;

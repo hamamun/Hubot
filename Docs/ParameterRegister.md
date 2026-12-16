@@ -269,6 +269,8 @@ ATR wait rank uses the existing `spikeWaitRank` (0.995, 0.99 METAL/CRYPTO); indi
 | name | value | tag | module | purpose |
 |---|---|---|---|---|
 | rsiDivMin | 3 | J | Conf_RSIDiv | RsiDivMin points |
+| rsiOversold | 30 | S | Conf_RSIDiv | RSI oversold level (5.2.4) |
+| rsiOverbought | 70 | S | Conf_RSIDiv | RSI overbought level (5.2.4) |
 | atrRankDead | 0.15 | J | Conf_Volatility | dead-market rank |
 | atrRankHigh | 0.85 | J | Conf_Volatility | high-vol rank |
 | atrRankCaution | 0.97 | J | Conf_Volatility | vol caution rank |

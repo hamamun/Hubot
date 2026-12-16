@@ -358,6 +358,8 @@ struct SHB_Params
    double            shadowLossR;         // -1.0R (J)
    //--- Part 5 table (section 5.13) ----------------------------------
    int               rsiDivMin;             // 3 (J)
+   int               rsiOversold;          // 30 (S)
+   int               rsiOverbought;        // 70 (S)
    double            atrRankDead;           // 0.15 (J)
    double            atrRankHigh;           // 0.85 (J)
    double            atrRankCaution;        // 0.97 (J)

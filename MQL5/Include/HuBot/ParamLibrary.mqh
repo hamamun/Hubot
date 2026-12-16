@@ -257,6 +257,8 @@ private:
       p.shadowLossR           = 1.0;
       //--- Part 5 (5.13) indicator layer baselines
       p.rsiDivMin             = 3;
+      p.rsiOversold            = 30;
+      p.rsiOverbought          = 70;
       p.atrRankDead           = 0.15;
       p.atrRankHigh           = 0.85;
       p.atrRankCaution        = 0.97;
