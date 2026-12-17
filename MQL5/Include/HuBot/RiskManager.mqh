@@ -20,6 +20,7 @@ class CHB_RiskManager
 private:
    CHB_InstrumentProfile *m_prof;
    CHB_ParamLibrary      *m_lib;
+   SHB_Params           m_p;             // cached Get(class, M5)
    CHB_TradeLedger       *m_ledger;
    CHB_Logger            *m_log;
    CHB_IBroker           *m_broker;      // extra wiring (7.9 Init has no broker arg)
@@ -88,6 +89,7 @@ public:
      {
       m_prof  = prof;
       m_lib   = lib;
+      m_p     = m_lib.Get(prof.Class(), PERIOD_M5);
       m_ledger= ledger;
       m_log   = log;
       m_broker= NULL;
@@ -126,7 +128,7 @@ public:
       if(m_broker == NULL)
          return;
       //--- halt file poll
-      if(TimeCurrent() - m_lastHaltCheck >= m_lib.Params().haltCheckSec)
+      if(TimeCurrent() - m_lastHaltCheck >= m_p.haltCheckSec)
         {
          m_lastHaltCheck = TimeCurrent();
          const bool was = m_haltActive;
@@ -191,18 +193,18 @@ public:
       //--- ladder steps (evaluated fresh each bar; hits are one-shot)
       const double dayLossPct = (m_dayStartEquity > 0.0)
                                 ? 100.0 * (m_dayStartEquity - eq) / m_dayStartEquity : 0.0;
-      if(!m_dayCutHit && dayLossPct >= m_lib.Params().ladderDailyLossPct)
+      if(!m_dayCutHit && dayLossPct >= m_p.ladderDailyLossPct)
         {
          m_dayCutHit = true;
          if(m_log != NULL)
             m_log.Warn("CAUTION ladder: day loss " + DoubleToString(dayLossPct, 2)
-                       + "% -> x" + DoubleToString(m_lib.Params().ladderDailyMult, 2));
+                       + "% -> x" + DoubleToString(m_p.ladderDailyMult, 2));
         }
       const double ddPct = (m_peakEquity > 0.0)
                            ? 100.0 * (m_peakEquity - eq) / m_peakEquity : 0.0;
-      if(!m_dd2Hit && ddPct >= m_lib.Params().ladderDd2Pct)
+      if(!m_dd2Hit && ddPct >= m_p.ladderDd2Pct)
          m_dd2Hit = true;
-      if(!m_dd1Hit && ddPct >= m_lib.Params().ladderDd1Pct)
+      if(!m_dd1Hit && ddPct >= m_p.ladderDd1Pct)
          m_dd1Hit = true;
       //--- streak and probation (7.3.2)
       const int streak = m_ledger.ConsecutiveLosses();
@@ -215,8 +217,17 @@ public:
         {
          if(!m_streakCut && streak >= 2)
             m_streakCut = true;
+         //--- 7.3.2: probation = 6 hours SINCE THE LAST LOSS (not a
+         //|  rolling window - refreshing it every bar would never end)
          if(streak >= 3)
-            m_probationUntil = TimeCurrent() + m_lib.Params().probationHours * 3600;
+           {
+            const datetime lastLoss = m_ledger.LastLossTime();
+            m_probationUntil = (lastLoss > 0)
+                               ? lastLoss + m_p.probationHours * 3600 : 0;
+           }
+         else if(streak < 3 && m_probationUntil > 0 &&
+                 m_probationUntil <= TimeCurrent())
+            m_probationUntil = 0;
         }
       //--- refresh the cached caution
       RebuildCaution();
@@ -236,39 +247,39 @@ public:
         }
       if(m_dayCutHit)
         {
-         m_caut.riskMult *= m_lib.Params().ladderDailyMult;
+         m_caut.riskMult *= m_p.ladderDailyMult;
          m_caut.thresholdAdd += 0;      // daily step carries no thresholdAdd
          m_caut.reasons += "DAILY_LOSS;";
         }
       if(m_dd1Hit)
         {
-         m_caut.riskMult *= m_lib.Params().ladderDd1Mult;
-         m_caut.thresholdAdd += m_lib.Params().ladderDd1Add;
+         m_caut.riskMult *= m_p.ladderDd1Mult;
+         m_caut.thresholdAdd += m_p.ladderDd1Add;
          m_caut.reasons += "DRAWDOWN_1;";
         }
       if(m_dd2Hit)
         {
-         m_caut.riskMult *= m_lib.Params().ladderDd2Mult;
-         m_caut.thresholdAdd += m_lib.Params().ladderDd2Add;
+         m_caut.riskMult *= m_p.ladderDd2Mult;
+         m_caut.thresholdAdd += m_p.ladderDd2Add;
          m_caut.reasons += "DRAWDOWN_2;";
         }
       if(m_streakCut)
         {
-         m_caut.riskMult *= m_lib.Params().ladderStreakMult;
-         m_caut.thresholdAdd += m_lib.Params().ladderStreakAdd;
+         m_caut.riskMult *= m_p.ladderStreakMult;
+         m_caut.thresholdAdd += m_p.ladderStreakAdd;
          m_caut.reasons += "LOSS_STREAK;";
         }
       if(m_probationUntil > TimeCurrent())
         {
-         m_caut.riskMult *= m_lib.Params().ladderProbationMult;
-         m_caut.thresholdAdd += m_lib.Params().ladderProbationAdd;
+         m_caut.riskMult *= m_p.ladderProbationMult;
+         m_caut.thresholdAdd += m_p.ladderProbationAdd;
          m_caut.reasons += "PROBATION;";
         }
       //--- 7.3.2: sum capped at MaxAccountThresholdAdd, product >= 0.25
-      if(m_caut.thresholdAdd > m_lib.Params().maxAccountThresholdAdd)
-         m_caut.thresholdAdd = (int)m_lib.Params().maxAccountThresholdAdd;
-      if(m_caut.riskMult < m_lib.Params().riskMultFloor)
-         m_caut.riskMult = m_lib.Params().riskMultFloor;
+      if(m_caut.thresholdAdd > m_p.maxAccountThresholdAdd)
+         m_caut.thresholdAdd = (int)m_p.maxAccountThresholdAdd;
+      if(m_caut.riskMult < m_p.riskMultFloor)
+         m_caut.riskMult = m_p.riskMultFloor;
      }
 
    //--- 7.9: the caution RSM reads every bar (adjusts threshold + size)
@@ -287,7 +298,7 @@ public:
          return(false);
         }
       //--- fresh halt state (1. the halt file)
-      if(TimeCurrent() - m_lastHaltCheck >= m_lib.Params().haltCheckSec)
+      if(TimeCurrent() - m_lastHaltCheck >= m_p.haltCheckSec)
         {
          m_lastHaltCheck = TimeCurrent();
          m_haltActive = HaltFileExists();
@@ -299,7 +310,7 @@ public:
       //--- 5. EMERGENCY, 6. OPEN_RISK) so disableRisk can bypass them
       //--- with a WARNING while SYSTEM blocks anyway
       const bool ddLock = peak > 0.0 &&
-                          100.0 * (peak - eq) / peak >= m_lib.Params().lockDrawdownPct;
+                          100.0 * (peak - eq) / peak >= m_p.lockDrawdownPct;
       const bool emLock = peak > 0.0 &&
                           100.0 * (peak - eq) / peak >= HB_EMERGENCY_DRAWDOWN_PCT;
       bool riskLock = false;
@@ -308,13 +319,13 @@ public:
       const int nt = m_broker.Trades(tr);
       for(int i = 0; i < nt; i++)
          openRisk += tr[i].riskMoney;
-      if(eq > 0.0 && 100.0 * openRisk / eq >= m_lib.Params().lockOpenRiskPct)
+      if(eq > 0.0 && 100.0 * openRisk / eq >= m_p.lockOpenRiskPct)
          riskLock = true;
       //--- 7. MARGIN: free margin <= 50% of the required margin
       const double used = AccountInfoDouble(ACCOUNT_MARGIN);
       const double free = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
       const bool marginLock = used > 0.0 &&
-                              free <= used * m_lib.Params().lockMarginMaxFreePct / 100.0;
+                              free <= used * m_p.lockMarginMaxFreePct / 100.0;
       //--- 8. CLOSURE_WINDOW
       int minsLeft = 0;
       const bool closureLock = m_clock.ClosureWindowNow(minsLeft);
@@ -339,7 +350,7 @@ public:
          return(false);
         }
       //--- 3. DAILY loss
-      if(dayBase > 0.0 && 100.0 * (dayBase - eq) / dayBase >= m_lib.Params().lockDailyPct)
+      if(dayBase > 0.0 && 100.0 * (dayBase - eq) / dayBase >= m_p.lockDailyPct)
         {
          reason = "DAILY (day loss)";
          WarnOnce("order blocked: DAILY loss lock");
@@ -359,13 +370,13 @@ public:
       if(riskLock)
         {
          reason = "OPEN_RISK (open risk " + DoubleToString(eq > 0 ? 100.0 * openRisk / eq : 0.0, 2)
-                  + "% >= " + DoubleToString(m_lib.Params().lockOpenRiskPct, 1) + "%)";
+                  + "% >= " + DoubleToString(m_p.lockOpenRiskPct, 1) + "%)";
          return(false);
         }
       if(marginLock)
         {
          reason = "MARGIN (free " + DoubleToString(free, 2)
-                  + " <= " + DoubleToString(m_lib.Params().lockMarginMaxFreePct, 0)
+                  + " <= " + DoubleToString(m_p.lockMarginMaxFreePct, 0)
                   + "% of required)";
          return(false);
         }

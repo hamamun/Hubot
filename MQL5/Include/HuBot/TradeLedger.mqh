@@ -20,6 +20,7 @@ class CHB_TradeLedger
 private:
    CHB_InstrumentProfile *m_prof;
    CHB_ParamLibrary      *m_lib;
+   SHB_Params           m_p;             // cached Get(class, M5)
    CHB_Logger            *m_log;
    bool                   m_paper;        // paper mode: use the virtual ledger
    SHB_TradeRecord        m_paperTrades[];// virtual closed trades (survive restarts)
@@ -31,7 +32,7 @@ private:
    //--- count losses for the streak, walking the array newest first
    int    StreakFrom(const SHB_TradeRecord &recs[]) const
      {
-      const double th = m_lib.Params().lossThresholdR;
+      const double th = m_p.lossThresholdR;
       int streak = 0;
       for(int i = ArraySize(recs) - 1; i >= 0; i--)
         {
@@ -50,6 +51,7 @@ public:
      {
       m_prof = prof;
       m_lib  = lib;
+      m_p    = m_lib.Get(prof.Class(), PERIOD_M5);
       m_log  = log;
       m_paper = false;
       ArrayResize(m_paperTrades, 0);
@@ -94,7 +96,7 @@ public:
             continue;
          if(HistoryDealGetInteger(ticket, DEAL_ENTRY) != DEAL_ENTRY_OUT)
             continue;
-         if(HistoryDealGetString(ticket, DEAL_SYMBOL) != m_prof.symbol)
+         if(HistoryDealGetString(ticket, DEAL_SYMBOL) != m_prof.Symbol())
             continue;
          //--- exit deal: build the record from the paired entry
          const long posId  = HistoryDealGetInteger(ticket, DEAL_POSITION_ID);
@@ -173,7 +175,7 @@ public:
    //--- 7.3.3: time of the last loss (probation's 6-hour clock)
    datetime LastLossTime()
      {
-      const double th = m_lib.Params().lossThresholdR;
+      const double th = m_p.lossThresholdR;
       if(m_paper)
         {
          for(int i = ArraySize(m_paperTrades) - 1; i >= 0; i--)

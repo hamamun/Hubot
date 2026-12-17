@@ -322,7 +322,7 @@ private:
    void DealEvent(const string ev, const ulong ticket, const double money, const string detail)
      {
       const string name = "deals_" + m_prof.Symbol() + ".csv";
-      const bool exists = FileIsExist(name);
+      const bool exists = FileIsExist(name, FILE_COMMON);
       int h = FileOpen(name, FILE_CSV | FILE_WRITE | FILE_ANSI | FILE_COMMON, ',');
       if(h == INVALID_HANDLE)
          return;
@@ -578,7 +578,10 @@ public:
       m_virt.Init(&m_prof, &m_lib, &m_log);
       m_virt.SetLedger(&m_ledger);
       //--- the active broker follows the input (7.1: paper is the default)
-      m_broker = m_allowTrading ? (CHB_IBroker *)&m_exec : (CHB_IBroker *)&m_virt;
+      if(m_allowTrading)
+         m_broker = &m_exec;               // implicit upcast to CHB_IBroker*
+      else
+         m_broker = &m_virt;
       m_tm.Init(&m_prof, &m_cal, &m_lib, &m_log, m_broker);
       m_tm.SetRSM(&m_reversal);
       m_tm.SetStructure(&m_struct);

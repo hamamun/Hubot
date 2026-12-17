@@ -36,6 +36,7 @@ private:
    CHB_InstrumentProfile *m_prof;
    CHB_Calibrator       *m_cal;
    CHB_ParamLibrary     *m_lib;
+   SHB_Params           m_p;             // cached Get(class, M5)
    CHB_Logger           *m_log;
    CHB_IBroker          *m_broker;
    CHB_ReversalSM       *m_rsm;
@@ -58,26 +59,26 @@ private:
      {
       if(since <= 0)
          return(0);
-      const datetime bar = iTime(m_prof.symbol, PERIOD_M5, 1);
+      const datetime bar = iTime(m_prof.Symbol(), PERIOD_M5, 1);
       if(bar <= 0 || bar < since)
          return(1);
       return((int)((bar - since) / 300) + 1);
      }
    double SpreadPrice()
      {
-      return(SymbolInfoInteger(m_prof.symbol, SYMBOL_SPREAD)
-             * SymbolInfoDouble(m_prof.symbol, SYMBOL_TRADE_TICK_SIZE));
+      return(SymbolInfoInteger(m_prof.Symbol(), SYMBOL_SPREAD)
+             * SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_SIZE));
      }
    double BEOffsetPrice()
      {
       return(MathMax(SpreadPrice(),
-                     m_lib.Params().beOffsetThickMult * m_cal.ZoneThickRef(0)));
+                     m_p.beOffsetThickMult * m_cal.ZoneThickRef(0)));
    }
    //--- current closed-bar high/low (index 1 = the bar that just closed)
    void   ClosedBar(double &high, double &low)
      {
-      high = iHigh(m_prof.symbol, PERIOD_M5, 1);
-      low  = iLow(m_prof.symbol, PERIOD_M5, 1);
+      high = iHigh(m_prof.Symbol(), PERIOD_M5, 1);
+      low  = iLow(m_prof.Symbol(), PERIOD_M5, 1);
      }
 
    //--- 7.6.1: append the record row and close the RSM loop
@@ -117,7 +118,26 @@ private:
          rec.paper       = s.paper;
         }
       if(rec.exitReason == HB_XR_UNKNOWN)
-         rec.exitReason = reasonHint;
+        {
+         //--- the deal history cannot say WHY; infer it from the close
+         //|  price against the plan (7.6.1 wants the exact reason)
+         const double tick = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_SIZE);
+         const double tol  = 2.0 * MathMax(tick, _Point);
+         if(found >= 0 && s.tp > 0.0 && MathAbs(rec.closePrice - s.tp) <= tol)
+            rec.exitReason = HB_XR_TP;
+         else if(found >= 0 && s.slCurrent > 0.0 &&
+                 MathAbs(rec.closePrice - s.slCurrent) <= tol)
+           {
+            if(s.beDone && s.trailLevel > 0.0)
+               rec.exitReason = HB_XR_SL_TRAIL;
+            else if(s.beDone)
+               rec.exitReason = HB_XR_SL_BREAKEVEN;
+            else
+               rec.exitReason = HB_XR_SL;
+           }
+         else
+            rec.exitReason = reasonHint;
+        }
       rec.barsHeld = HeldBars(s.fillTime > 0 ? s.fillTime : s.sentTime);
       rec.mfeR = s.mfeR;
       rec.maeR = s.maeR;
@@ -143,8 +163,8 @@ private:
      {
       if(!m_filesOn)
          return;
-      const string name = "trades_" + m_prof.symbol + ".csv";
-      const bool exists = FileIsExist(name);
+      const string name = "trades_" + m_prof.Symbol() + ".csv";
+      const bool exists = FileIsExist(name, FILE_COMMON);
       int h = FileOpen(name, FILE_CSV | FILE_WRITE | FILE_ANSI | FILE_COMMON, ',');
       if(h == INVALID_HANDLE)
         {
@@ -185,16 +205,16 @@ private:
                                                  s.slCurrent <= 0.0);
       if(!improve)
          return(false);
-      if(m_mem[idx].lastModBar == iTime(m_prof.symbol, PERIOD_M5, 1))
+      if(m_mem[idx].lastModBar == iTime(m_prof.Symbol(), PERIOD_M5, 1))
          return(false);                     // once per bar
       if(!m_broker.Modify(s.ticket, newSl, s.tp))
          return(false);
       m_mem[idx].st.slCurrent = newSl;      // write back (assignment is legal)
-      m_mem[idx].lastModBar = iTime(m_prof.symbol, PERIOD_M5, 1);
+      m_mem[idx].lastModBar = iTime(m_prof.Symbol(), PERIOD_M5, 1);
       if(m_log != NULL)
          m_log.Info("MODIFY setup=" + IntegerToString(s.setupId)
                     + " sl=" + DoubleToString(newSl,
-                                              (int)SymbolInfoInteger(m_prof.symbol, SYMBOL_DIGITS)));
+                                              (int)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_DIGITS)));
       return(true);
      }
 
@@ -208,6 +228,7 @@ public:
       m_prof   = prof;
       m_cal    = cal;
       m_lib    = lib;
+      m_p      = m_lib.Get(prof.Class(), PERIOD_M5);
       m_log    = log;
       m_broker = broker;
       m_clock.Init(prof, lib, log);
@@ -332,11 +353,7 @@ public:
                              + " after " + IntegerToString(held) + " bars");
                m_broker.Cancel(s.ticket);
                if(m_rsm != NULL)
-                  m_rsm.MarkClosed(s.setupId, 0.0, "CANCEL_EXPIRED");
-               const int n = ArraySize(m_mem);
-               for(int j = i; j < n - 1; j++)
-                  m_mem[j] = m_mem[j + 1];
-               ArrayResize(m_mem, n - 1);
+                  FinalizeClose(i, HB_XR_CANCEL_EXPIRED);
                continue;
               }
             //--- target touched first (7.4.1)
@@ -352,11 +369,7 @@ public:
                   m_log.Info("CANCEL target-first setup=" + IntegerToString(s.setupId));
                m_broker.Cancel(s.ticket);
                if(m_rsm != NULL)
-                  m_rsm.MarkClosed(s.setupId, 0.0, "CANCEL_TARGET_FIRST");
-               const int n = ArraySize(m_mem);
-               for(int j = i; j < n - 1; j++)
-                  m_mem[j] = m_mem[j + 1];
-               ArrayResize(m_mem, n - 1);
+                  FinalizeClose(i, HB_XR_CANCEL_TARGET_FIRST);
                continue;
               }
            }
@@ -371,34 +384,23 @@ public:
                                                       : "CLOSE invalidated setup=")
                              + IntegerToString(s.setupId) + " (" + why + ")");
                m_broker.Cancel(s.ticket);
-               if(m_rsm != NULL)
-                  m_rsm.MarkClosed(s.setupId, 0.0,
-                                   s.kind == HB_TK_PENDING ? "CANCEL_INVALIDATED"
-                                                           : "INVALIDATED");
-               const int n = ArraySize(m_mem);
-               for(int j = i; j < n - 1; j++)
-                  m_mem[j] = m_mem[j + 1];
-               ArrayResize(m_mem, n - 1);
+               FinalizeClose(i, s.kind == HB_TK_PENDING ? HB_XR_CANCEL_INVALIDATED
+                                                        : HB_XR_INVALIDATED);
                continue;
               }
            }
          //--- flat before a long closure (7.5.2)
          int minsLeft = 0;
          if(m_clock.ClosureWindowNow(minsLeft) &&
-            minsLeft <= m_lib.Params().flatBeforeClosureMin)
+            minsLeft <= m_p.flatBeforeClosureMin)
            {
             if(m_log != NULL)
                m_log.Info((s.kind == HB_TK_PENDING ? "CANCEL closure setup=" : "CLOSE closure setup=")
                           + IntegerToString(s.setupId) + " (" + IntegerToString(minsLeft)
                           + " min to close)");
             m_broker.Cancel(s.ticket);
-            if(m_rsm != NULL)
-               m_rsm.MarkClosed(s.setupId, 0.0,
-                                s.kind == HB_TK_PENDING ? "CANCEL_CLOSURE" : "CLOSURE");
-            const int n = ArraySize(m_mem);
-            for(int j = i; j < n - 1; j++)
-               m_mem[j] = m_mem[j + 1];
-            ArrayResize(m_mem, n - 1);
+            FinalizeClose(i, s.kind == HB_TK_PENDING ? HB_XR_CANCEL_CLOSURE
+                                                     : HB_XR_CLOSURE);
             continue;
            }
          //--- positions only below
@@ -409,7 +411,7 @@ public:
          //--- (c) time stop: no progress by duration - BE offset
          if(!s.adopted && s.plan.durationBars > 0)
            {
-            const double threshold = s.plan.durationBars * (1.0 - m_lib.Params().beMinLegs);
+            const double threshold = s.plan.durationBars * (1.0 - m_p.beMinLegs);
             const double riskPricePerR = MathAbs(s.entryActual - s.plan.sl);
             const double mfePrice = riskPricePerR > 0.0
                                     ? s.mfeR * riskPricePerR : 0.0;
@@ -421,27 +423,19 @@ public:
                              + "/" + IntegerToString(s.plan.durationBars));
                m_broker.Cancel(s.ticket);   // closes a position too
                if(m_rsm != NULL)
-                  m_rsm.MarkClosed(s.setupId, s.mfeR, "TIME_STOP");
-               const int n = ArraySize(m_mem);
-               for(int j = i; j < n - 1; j++)
-                  m_mem[j] = m_mem[j + 1];
-               ArrayResize(m_mem, n - 1);
+                  FinalizeClose(i, HB_XR_TIME_STOP);
                continue;
               }
            }
          //--- (d) maximum hold (7.7 orphans: MaxHoldBars only)
-         if(held >= m_lib.Params().maxHoldBars)
+         if(held >= m_p.maxHoldBars)
            {
             if(m_log != NULL)
                m_log.Info("MAX_HOLD setup=" + IntegerToString(s.setupId)
                           + " held=" + IntegerToString(held));
             m_broker.Cancel(s.ticket);
             if(m_rsm != NULL)
-               m_rsm.MarkClosed(s.setupId, s.mfeR, "MAX_HOLD");
-            const int n = ArraySize(m_mem);
-            for(int j = i; j < n - 1; j++)
-               m_mem[j] = m_mem[j + 1];
-            ArrayResize(m_mem, n - 1);
+               FinalizeClose(i, HB_XR_MAX_HOLD);
             continue;
            }
          //--- (e) break-even: both triggers, stop to entry +/- BEOffset
@@ -452,7 +446,7 @@ public:
             SHB_Leg legs[];
             const int nl = m_struct != NULL
                            ? m_struct.GetLegs(PERIOD_M5, HB_LAYER_MINOR, legs, 8) : 0;
-            if(nl > 0 && legs[nl - 1].amplitude >= m_lib.Params().beMinLegs * medLeg)
+            if(nl > 0 && legs[nl - 1].amplitude >= m_p.beMinLegs * medLeg)
                trig = true;
             //--- trigger 2: favorable excursion >= BEOffset
             const double riskPricePerR = MathAbs(s.entryActual - s.plan.sl);
@@ -468,7 +462,7 @@ public:
                   if(m_log != NULL)
                      m_log.Info("BREAK_EVEN setup=" + IntegerToString(s.setupId)
                                 + " sl=" + DoubleToString(newSl,
-                                       (int)SymbolInfoInteger(m_prof.symbol, SYMBOL_DIGITS)));
+                                       (int)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_DIGITS)));
                  }
               }
            }
@@ -504,7 +498,7 @@ public:
                if(better)
                   m_mem[i].st.trailLevel = level;
                //--- minimum step 0.10 legs beyond the current stop
-               const double step = m_lib.Params().trailMinStepLegs * medLeg;
+               const double step = m_p.trailMinStepLegs * medLeg;
                const double curSl = m_mem[i].st.slCurrent;
                if(m_mem[i].st.trailLevel > 0.0)
                  {

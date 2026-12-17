@@ -31,13 +31,13 @@ private:
    SHB_TradeState         m_positions[];     // open virtual positions
    SHB_TradeState         m_pendings[];      // open virtual limits
 
-   double TickValue()
+   double TickValue() const
      {
-      return(SymbolInfoDouble(m_prof.symbol, SYMBOL_TRADE_TICK_VALUE));
+      return(SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_VALUE));
      }
-   double TickSize()
+   double TickSize() const
      {
-      return(SymbolInfoDouble(m_prof.symbol, SYMBOL_TRADE_TICK_SIZE));
+      return(SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_SIZE));
      }
    //--- floating P/L of the open paper book
    double Floating() const
@@ -51,8 +51,8 @@ private:
         {
          const SHB_TradeState p = m_positions[i];   // copy: no refs to elements
          const double cur = (p.direction == 1)
-                            ? SymbolInfoDouble(m_prof.symbol, SYMBOL_BID)
-                            : SymbolInfoDouble(m_prof.symbol, SYMBOL_ASK);
+                            ? SymbolInfoDouble(m_prof.Symbol(), SYMBOL_BID)
+                            : SymbolInfoDouble(m_prof.Symbol(), SYMBOL_ASK);
          sum += (cur - p.entryActual) / ts * tv * p.lots * p.direction;
         }
       return(sum);
@@ -98,7 +98,7 @@ private:
       if(m_log != NULL)
          m_log.Info("PAPER CLOSE " + IntegerToString((long)p.ticket)
                     + " setup=" + IntegerToString(p.setupId)
-                    + " price=" + DoubleToString(price, (int)SymbolInfoInteger(m_prof.symbol, SYMBOL_DIGITS))
+                    + " price=" + DoubleToString(price, (int)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_DIGITS))
                     + " reason=" + HB_ExitReasonName(reason)
                     + " R=" + DoubleToString(rec.resultR, 2));
       //--- remove from the open list
@@ -171,7 +171,7 @@ public:
          if(m_log != NULL)
             m_log.Info("PAPER FILL market " + comment + " lots=" + DoubleToString(lots, 2)
                        + " at " + DoubleToString(s.entryActual,
-                                                (int)SymbolInfoInteger(m_prof.symbol, SYMBOL_DIGITS)));
+                                                (int)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_DIGITS)));
          return(true);
         }
       //--- pending limit: next-bar touch
@@ -183,7 +183,7 @@ public:
       if(m_log != NULL)
          m_log.Info("PAPER PENDING " + comment + " lots=" + DoubleToString(lots, 2)
                     + " at " + DoubleToString(price,
-                                             (int)SymbolInfoInteger(m_prof.symbol, SYMBOL_DIGITS)));
+                                             (int)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_DIGITS)));
       return(true);
      }
 
@@ -251,13 +251,13 @@ public:
      {
       if(!m_started)
          return;
-      const int digits = (int)SymbolInfoInteger(m_prof.symbol, SYMBOL_DIGITS);
+      const int digits = (int)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_DIGITS);
       //--- 1. limit fills on this bar's touch
       for(int i = ArraySize(m_pendings) - 1; i >= 0; i--)
         {
          const SHB_TradeState pend = m_pendings[i];
-         const double high = iHigh(m_prof.symbol, PERIOD_M5, 1);
-         const double low  = iLow(m_prof.symbol, PERIOD_M5, 1);
+         const double high = iHigh(m_prof.Symbol(), PERIOD_M5, 1);
+         const double low  = iLow(m_prof.Symbol(), PERIOD_M5, 1);
          bool touched = false;
          if(pend.direction == 1)
             touched = (low <= pend.entryActual);      // BUY limit: bar low touches
@@ -268,7 +268,7 @@ public:
          //--- fill at the limit price (next-bar-touch rule)
          SHB_TradeState pos = pend;
          pos.kind       = HB_TK_POSITION;
-         pos.fillTime   = iTime(m_prof.symbol, PERIOD_M5, 1);
+         pos.fillTime   = iTime(m_prof.Symbol(), PERIOD_M5, 1);
          pos.entryActual= pend.entryActual;
          const int np = ArraySize(m_positions);
          ArrayResize(m_positions, np + 1);
@@ -286,8 +286,8 @@ public:
       for(int i = ArraySize(m_positions) - 1; i >= 0; i--)
         {
          const SHB_TradeState p = m_positions[i];
-         const double high = iHigh(m_prof.symbol, PERIOD_M5, 1);
-         const double low  = iLow(m_prof.symbol, PERIOD_M5, 1);
+         const double high = iHigh(m_prof.Symbol(), PERIOD_M5, 1);
+         const double low  = iLow(m_prof.Symbol(), PERIOD_M5, 1);
          //--- MFE / MAE on the closed bar (7.4.3)
          const double best  = (p.direction == 1) ? high : low;
          const double worst = (p.direction == 1) ? low  : high;
@@ -451,8 +451,8 @@ private:
      }
    double CurrentPrice(const int dir)
      {
-      return(dir == 1 ? SymbolInfoDouble(m_prof.symbol, SYMBOL_ASK)
-                      : SymbolInfoDouble(m_prof.symbol, SYMBOL_BID));
+      return(dir == 1 ? SymbolInfoDouble(m_prof.Symbol(), SYMBOL_ASK)
+                      : SymbolInfoDouble(m_prof.Symbol(), SYMBOL_BID));
      }
    ulong NextTicket()
      {

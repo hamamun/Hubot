@@ -29,6 +29,7 @@ private:
    CHB_InstrumentProfile *m_prof;
    CHB_Calibrator       *m_cal;
    CHB_ParamLibrary     *m_lib;
+   SHB_Params           m_p;             // cached Get(class, M5)
    CHB_Logger           *m_log;
    CHB_RiskManager      *m_risk;
    datetime              m_lastSendBar;    // cooldown (execCooldownBars)
@@ -37,7 +38,7 @@ private:
    //--- instrument fill mode (GTC / IOC / FOK from the symbol)
    ENUM_ORDER_TYPE_FILLING FillMode()
      {
-      const long flags = SymbolInfoInteger(m_prof.symbol, SYMBOL_FILLING_MODE);
+      const long flags = SymbolInfoInteger(m_prof.Symbol(), SYMBOL_FILLING_MODE);
       if((flags & SYMBOL_FILLING_IOC) != 0)
          return(ORDER_FILLING_IOC);
       if((flags & SYMBOL_FILLING_FOK) != 0)
@@ -56,14 +57,14 @@ private:
          cur = entryPrice;
       else
          cur = (m_prof != NULL && m_cal != NULL)
-               ? SymbolInfoDouble(m_prof.symbol, SYMBOL_ASK) : 0.0;
-      const double tick  = SymbolInfoDouble(m_prof.symbol, SYMBOL_TRADE_TICK_SIZE);
-      const double spread = SymbolInfoInteger(m_prof.symbol, SYMBOL_SPREAD) * tick;
+               ? SymbolInfoDouble(m_prof.Symbol(), SYMBOL_ASK) : 0.0;
+      const double tick  = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_SIZE);
+      const double spread = SymbolInfoInteger(m_prof.Symbol(), SYMBOL_SPREAD) * tick;
       double stopDist = 0.0;
       if(cur > 0.0 && sl > 0.0)
          stopDist = MathAbs(cur - sl);
-      double dev = MathMax(m_lib.Params().deviationFracOfStop * stopDist,
-                           m_lib.Params().deviationMinSpreadMult * spread);
+      double dev = MathMax(m_p.deviationFracOfStop * stopDist,
+                           m_p.deviationMinSpreadMult * spread);
       if(tick <= 0.0)
          return(0.0);
       return(MathCeil(dev / tick));
@@ -73,8 +74,8 @@ private:
      {
       if(m_lastSendBar == 0)
          return(false);
-      const datetime nowBar = iTime(m_prof.symbol, PERIOD_M5, 0);
-      return(nowBar > 0 && nowBar < m_lastSendBar + m_lib.Params().execCooldownBars * 300);
+      const datetime nowBar = iTime(m_prof.Symbol(), PERIOD_M5, 0);
+      return(nowBar > 0 && nowBar < m_lastSendBar + m_p.execCooldownBars * 300);
      }
    //--- 7.2.2: re-check-by-comment HB:<setupId> before any retry
    bool   VerifySent(const string comment)
@@ -103,8 +104,8 @@ private:
    //--- 7.2.2: retry loop with waits 250/500/1000 ms
    bool   SendWithRetries(MqlTradeRequest &req, MqlTradeResult &res, const string comment)
      {
-      const int maxR = m_lib.Params().maxRetries;
-      uint wait = (uint)m_lib.Params().execWaitBaseMs;
+      const int maxR = m_p.maxRetries;
+      uint wait = (uint)m_p.execWaitBaseMs;
       for(int attempt = 0; attempt < MathMax(1, maxR); attempt++)
         {
          if(VerifySent(comment))
@@ -121,10 +122,10 @@ private:
             m_trade.SetDeviationInPoints((ulong)req.deviation);
             m_trade.SetTypeFilling(FillMode());
             if(req.type == ORDER_TYPE_BUY)
-               ok = m_trade.OrderBuy(req.volume, m_prof.symbol, req.price,
+               ok = m_trade.OrderBuy(req.volume, m_prof.Symbol(), req.price,
                                      req.sl, req.tp, ORDER_TIME_GTC, 0, req.comment);
             else
-               ok = m_trade.OrderSell(req.volume, m_prof.symbol, req.price,
+               ok = m_trade.OrderSell(req.volume, m_prof.Symbol(), req.price,
                                       req.sl, req.tp, ORDER_TIME_GTC, 0, req.comment);
             res.retcode = m_trade.ResultRetcode();
             res.order   = m_trade.ResultOrder();
@@ -148,19 +149,19 @@ private:
            }
          if(res.retcode == TRADE_RETCODE_DONE || res.retcode == TRADE_RETCODE_PLACED)
            {
-            m_lastSendBar = iTime(m_prof.symbol, PERIOD_M5, 0);
+            m_lastSendBar = iTime(m_prof.Symbol(), PERIOD_M5, 0);
             if(m_log != NULL)
                m_log.Info("order sent: " + comment + " type=" + IntegerToString((int)req.type)
                           + " lots=" + DoubleToString(req.volume, 2)
-                          + " price=" + DoubleToString(req.price, (int)SymbolInfoInteger(m_prof.symbol, SYMBOL_DIGITS))
+                          + " price=" + DoubleToString(req.price, (int)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_DIGITS))
                           + " retcode=" + IntegerToString(res.retcode));
             return(true);
          }
          //--- SL/TP rejected: 7.2.2 retry once with 2x spread offset
          if(res.retcode == TRADE_RETCODE_INVALID_STOPS)
            {
-            const double tick = SymbolInfoDouble(m_prof.symbol, SYMBOL_TRADE_TICK_SIZE);
-            const double sp2  = 2.0 * SymbolInfoInteger(m_prof.symbol, SYMBOL_SPREAD) * tick;
+            const double tick = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_SIZE);
+            const double sp2  = 2.0 * SymbolInfoInteger(m_prof.Symbol(), SYMBOL_SPREAD) * tick;
             if(req.type == ORDER_TYPE_SELL || req.type == ORDER_TYPE_SELL_LIMIT)
                req.sl = req.sl + sp2;    // SELL: SL above, move up by 2x spread
             else
@@ -183,12 +184,12 @@ private:
          if(m_log != NULL)
             m_log.Error("order FAILED: " + comment + " retcode=" + IntegerToString(res.retcode)
                         + " (" + m_trade.ResultRetcodeDescription() + ")");
-         m_lastSendBar = iTime(m_prof.symbol, PERIOD_M5, 0);
+         m_lastSendBar = iTime(m_prof.Symbol(), PERIOD_M5, 0);
          return(false);
         }
       if(m_log != NULL)
          m_log.Error("order retries exhausted: " + comment);
-      m_lastSendBar = iTime(m_prof.symbol, PERIOD_M5, 0);
+      m_lastSendBar = iTime(m_prof.Symbol(), PERIOD_M5, 0);
       return(false);
      }
 
@@ -203,6 +204,7 @@ public:
       m_prof = prof;
       m_cal  = cal;
       m_lib  = lib;
+      m_p    = m_lib.Get(prof.Class(), PERIOD_M5);
       m_log  = log;
       m_risk = risk;
       m_lastSendBar = 0;
@@ -216,9 +218,8 @@ public:
      {
       if(m_prof == NULL || m_lib == NULL)
          return(false);
-      //--- pre-flight (7.2.1) needs the forecast for the reason string;
-      //--- the caller already ran it - here we only re-check the locks
-      //--- cheaply through the risk manager's gate with a stub plan
+      //--- the 7.2.1 pre-flight ran at the call site (Controller); here
+      //--- only the send cooldown guards the wire
       if(InCooldown())
         {
          if(m_log != NULL)
@@ -227,7 +228,7 @@ public:
         }
       MqlTradeRequest req;
       ZeroMemory(req);
-      req.symbol   = m_prof.symbol;
+      req.symbol   = m_prof.Symbol();
       req.volume   = lots;
       req.sl       = sl;
       req.tp       = tp;
@@ -240,7 +241,7 @@ public:
       else
         {
          //--- pending: normalized to market when it would fill immediately
-         const double ask = SymbolInfoDouble(m_prof.symbol, SYMBOL_ASK);
+         const double ask = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_ASK);
          if(price >= ask)
             req.type = ORDER_TYPE_BUY;
          else
@@ -269,7 +270,7 @@ public:
         }
       MqlTradeRequest req;
       ZeroMemory(req);
-      req.symbol   = m_prof.symbol;
+      req.symbol   = m_prof.Symbol();
       req.volume   = lots;
       req.sl       = sl;
       req.tp       = tp;
@@ -281,7 +282,7 @@ public:
          req.type = ORDER_TYPE_SELL;
       else
         {
-         const double bid = SymbolInfoDouble(m_prof.symbol, SYMBOL_BID);
+         const double bid = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_BID);
          if(price <= bid)
             req.type = ORDER_TYPE_SELL;
          else
@@ -309,7 +310,9 @@ public:
         }
       if(SelectOrder(ticket))
         {
-         const bool ok = m_trade.OrderModify(ticket, sl, tp);
+         //--- CTrade::OrderModify needs the (unchanged) limit price
+         const double px = OrderGetDouble(ORDER_PRICE_OPEN);
+         const bool ok = m_trade.OrderModify(ticket, px, sl, tp);
          if(!ok && m_log != NULL)
             m_log.Warn("order modify failed ticket=" + IntegerToString((long)ticket)
                        + " retcode=" + IntegerToString(m_trade.ResultRetcode()));
@@ -325,12 +328,13 @@ public:
          return(m_trade.OrderDelete(ticket));
       if(SelectPosition(ticket))
         {
+         const double vol = PositionGetDouble(POSITION_VOLUME);
          if(POSITION_TYPE_BUY == (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE))
-            return(m_trade.Sell(PositionGetDouble(POSITION_VOLUME), m_prof.symbol,
-                                0.0, 0.0, 0.0, "HB_CLOSE"));
+            return(m_trade.Sell(vol, m_prof.Symbol(), 0.0, 0.0, 0.0,
+                                ORDER_TIME_GTC, 0, "HB_CLOSE"));
          else
-            return(m_trade.Buy(PositionGetDouble(POSITION_VOLUME), m_prof.symbol,
-                               0.0, 0.0, 0.0, "HB_CLOSE"));
+            return(m_trade.Buy(vol, m_prof.Symbol(), 0.0, 0.0, 0.0,
+                               ORDER_TIME_GTC, 0, "HB_CLOSE"));
         }
       return(false);
      }
@@ -344,17 +348,18 @@ public:
          const ulong t = PositionGetTicket(i);
          if(t == 0)
             continue;
-         if(PositionGetString(POSITION_SYMBOL) != m_prof.symbol)
+         if(PositionGetString(POSITION_SYMBOL) != m_prof.Symbol())
             continue;
          if(PositionGetInteger(POSITION_MAGIC) != HB_MAGIC_BASE)
             continue;
          bool ok = false;
+         const double vol = PositionGetDouble(POSITION_VOLUME);
          if(POSITION_TYPE_BUY == (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE))
-            ok = m_trade.Sell(PositionGetDouble(POSITION_VOLUME), m_prof.symbol,
-                              0.0, 0.0, 0.0, comment);
+            ok = m_trade.Sell(vol, m_prof.Symbol(), 0.0, 0.0, 0.0,
+                              ORDER_TIME_GTC, 0, comment);
          else
-            ok = m_trade.Buy(PositionGetDouble(POSITION_VOLUME), m_prof.symbol,
-                             0.0, 0.0, 0.0, comment);
+            ok = m_trade.Buy(vol, m_prof.Symbol(), 0.0, 0.0, 0.0,
+                             ORDER_TIME_GTC, 0, comment);
          if(ok)
             n++;
         }
@@ -363,7 +368,7 @@ public:
          const ulong t = OrderGetTicket(i);
          if(t == 0)
             continue;
-         if(OrderGetString(ORDER_SYMBOL) != m_prof.symbol)
+         if(OrderGetString(ORDER_SYMBOL) != m_prof.Symbol())
             continue;
          if(OrderGetInteger(ORDER_MAGIC) != HB_MAGIC_BASE)
             continue;
@@ -386,7 +391,7 @@ public:
          const ulong t = PositionGetTicket(i);
          if(t == 0)
             continue;
-         if(PositionGetString(POSITION_SYMBOL) != m_prof.symbol)
+         if(PositionGetString(POSITION_SYMBOL) != m_prof.Symbol())
             continue;
          if(PositionGetInteger(POSITION_MAGIC) != HB_MAGIC_BASE)
             continue;
@@ -409,6 +414,8 @@ public:
          s.trailLevel   = 0.0;
          s.mfeR = 0.0; s.maeR = 0.0;
          s.riskMoney    = RiskFor(t);
+         if(s.riskMoney <= 0.0 && s.slCurrent > 0.0)
+            s.riskMoney = ExecRisk(s.entryActual, s.slCurrent, s.lots);
          s.lastModBar   = 0;
          s.plan.entryType = HB_ENTRY_MARKET;
          s.plan.entry   = s.entryActual;
@@ -430,7 +437,7 @@ public:
          const ulong t = OrderGetTicket(i);
          if(t == 0)
             continue;
-         if(OrderGetString(ORDER_SYMBOL) != m_prof.symbol)
+         if(OrderGetString(ORDER_SYMBOL) != m_prof.Symbol())
             continue;
          if(OrderGetInteger(ORDER_MAGIC) != HB_MAGIC_BASE)
             continue;
@@ -456,6 +463,8 @@ public:
          s.trailLevel   = 0.0;
          s.mfeR = 0.0; s.maeR = 0.0;
          s.riskMoney    = RiskFor(t);
+         if(s.riskMoney <= 0.0 && s.slCurrent > 0.0)
+            s.riskMoney = ExecRisk(s.entryActual, s.slCurrent, s.lots);
          s.lastModBar   = 0;
          s.plan.entryType = HB_ENTRY_LIMIT;
          s.plan.entry   = s.entryActual;
@@ -495,7 +504,7 @@ public:
          const long magic = HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
          if(magic != HB_MAGIC_BASE)
             return;
-         if(HistoryDealGetString(trans.deal, DEAL_SYMBOL) != m_prof.symbol)
+         if(HistoryDealGetString(trans.deal, DEAL_SYMBOL) != m_prof.Symbol())
             return;
          const long entry = HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
          if(entry != DEAL_ENTRY_IN && entry != DEAL_ENTRY_INOUT)
@@ -512,8 +521,8 @@ public:
             open = PositionGetDouble(POSITION_PRICE_OPEN);
            }
          double risk = 0.0;
-         const double tick = SymbolInfoDouble(m_prof.symbol, SYMBOL_TRADE_TICK_SIZE);
-         const double tv   = SymbolInfoDouble(m_prof.symbol, SYMBOL_TRADE_TICK_VALUE);
+         const double tick = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_SIZE);
+         const double tv   = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_VALUE);
          if(sl > 0.0 && tick > 0.0)
             risk = MathAbs(open - sl) / tick * tv * lots;
          GlobalVariableSet("HB_R_" + IntegerToString(posId), risk);
@@ -536,6 +545,15 @@ public:
          return(-1);
       return((int)StringToInteger(StringSubstr(comment, 3)));
      }
+   //--- money at risk at the stop when the global is not written yet
+   double ExecRisk(const double entry, const double sl, const double lots)
+     {
+      const double tick = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_SIZE);
+      const double tv   = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_VALUE);
+      if(tick <= 0.0 || tv <= 0.0 || sl <= 0.0)
+         return(0.0);
+      return(MathAbs(entry - sl) / tick * tv * lots);
+     }
    double RiskFor(const ulong ticket)
      {
       const string key = "HB_R_" + IntegerToString((long)ticket);
@@ -547,14 +565,14 @@ public:
      {
       if(!PositionSelectByTicket(ticket))
          return(false);
-      return(PositionGetString(POSITION_SYMBOL) == m_prof.symbol &&
+      return(PositionGetString(POSITION_SYMBOL) == m_prof.Symbol() &&
              PositionGetInteger(POSITION_MAGIC) == HB_MAGIC_BASE);
      }
    bool SelectOrder(const ulong ticket)
      {
       if(!OrderSelect(ticket))
          return(false);
-      return(OrderGetString(ORDER_SYMBOL) == m_prof.symbol &&
+      return(OrderGetString(ORDER_SYMBOL) == m_prof.Symbol() &&
              OrderGetInteger(ORDER_MAGIC) == HB_MAGIC_BASE);
      }
   };

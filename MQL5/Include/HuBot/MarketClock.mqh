@@ -21,6 +21,7 @@ class CHB_MarketClock
 private:
    CHB_InstrumentProfile *m_prof;
    CHB_ParamLibrary      *m_lib;
+   SHB_Params           m_p;             // cached Get(class, M5)
    CHB_Logger            *m_log;
    bool                   m_newsTesterLogged;  // OPEN-11: log the tester skip once
    datetime               m_newsCacheAt;
@@ -34,11 +35,11 @@ private:
       ArrayResize(ends, 0);
       for(int d = 0; d < 14; d++)
         {
-         const ENUM_DAY_OF_WEEK dow = (ENUM_DAY_OF_WEEK)((int)TimeDayOfWeek(from) + d) % 7;
+         const ENUM_DAY_OF_WEEK dow = (ENUM_DAY_OF_WEEK)(((int)TimeDayOfWeek(from) + d) % 7);
          for(uint s = 0; s < 16; s++)
            {
             datetime st = 0, nx = 0;
-            if(!SymbolInfoSessionTrade(m_prof.symbol, dow, s, st, nx))
+            if(!SymbolInfoSessionTrade(m_prof.Symbol(), dow, s, st, nx))
                break;                      // no more sessions that day
             if(nx > from && st < to)
               {
@@ -59,6 +60,7 @@ public:
      {
       m_prof = prof;
       m_lib  = lib;
+      m_p    = m_lib.Get(prof.Class(), PERIOD_M5);
       m_log  = log;
       m_newsTesterLogged = false;
       m_newsCacheAt      = 0;
@@ -115,7 +117,7 @@ public:
       if(prevEnd == 0 || nextStart == 0)
          return(false);
       const double gapH = (double)(nextStart - prevEnd) / 3600.0;
-      return(gapH >= (double)m_lib.Params().longClosureHours);
+      return(gapH >= (double)m_p.longClosureHours);
      }
 
    //--- CLOSURE_WINDOW lead: a session ends within 90 minutes, or a
@@ -129,7 +131,7 @@ public:
       const int mins = (int)((when - TimeCurrent()) / 60);
       if(mins < 0)
          return(false);
-      bool hit = (mins <= m_lib.Params().noEntryBeforeClosureMin);
+      bool hit = (mins <= m_p.noEntryBeforeClosureMin);
       //--- the long-gap variant: same boundary, 15-minute lead
       if(!hit && mins <= 15 && IsInsideLongClosure(when + 1))
          hit = true;
