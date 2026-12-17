@@ -329,3 +329,37 @@ ATR wait rank uses the existing `spikeWaitRank` (0.995, 0.99 METAL/CRYPTO); indi
 | indVolCautionAdd | 3 | J | ConfAggregator | volatility caution add |
 | indVolCautionRisk | 0.75 | J | ConfAggregator | volatility caution risk |
 | indBufferBars (HB_IND_RING) | 300 | J | Confirmations | indicator ring depth |
+| indBufferBars (HB_IND_RING) | 300 | J | Confirmations | indicator ring depth |
+
+## Part 6 - forecast engine (section 6.12)
+
+| Parameter | Value | Tag | Module | Note |
+|---|---|---|---|---|
+| fib382 / fib50 / fib618 | 0.382 / 0.5 / 0.618 | S | TargetPlanner | Fibonacci retracements of the prior leg |
+| rrMin | 1.2 | J | ForecastEngine | minimum reward:risk |
+| evMin | 0.10 | J | ForecastEngine | minimum expected value (R) |
+| spreadMaxFracOfStop | 0.12 | J | StopPlanner | spread at most 12% of the stop |
+| spreadPctLimit | 90 | J | ForecastEngine | percentile of the symbol's median spreads |
+| stopMaxPct | 90 | J | StopPlanner | percentile of raw M15 leg amplitudes = MaxStop |
+| approachGapSpreadMult | 1.5 | J | TargetPlanner | approachGap = max(1.5 x medSpread, ...) |
+| approachGapThickMult | 0.25 | J | TargetPlanner | ... 0.25 x ZoneThicknessRef(M15) |
+| swingMinAmpLegs | 1.0 | J | TargetPlanner | swing obstacle needs amplitude >= 1.0 legs |
+| swingHardLegs | 2.0 | J | TargetPlanner | swing obstacle HARD at >= 2.0 legs |
+| chaseMaxLegs | 0.25 | J | EntryPlanner | extension beyond which market chases |
+| limitExpiryBars | 12 | J | EntryPlanner | pending limit lifetime (M5 bars) |
+| limitOffsetThickMult | 0.25 | J | EntryPlanner | offset = max(spread, 0.25 x ZoneThicknessRef(M5)) |
+| analogWindowBars | 144 | J | AnalogStats | outcome window (M5 bars, ~12 h) |
+| analogMaxSamples | 2000 | J | AnalogStats | sample ring size |
+| favGrid[8] | 0.20 0.35 0.50 0.75 1.00 1.50 2.00 3.00 | J | AnalogStats | favorable first-passage grid (legs) |
+| advGrid[7] | 0.10 0.20 0.35 0.50 0.75 1.00 1.50 | J | AnalogStats | adverse first-passage grid (legs) |
+| analogMinN | 30 | J | AnalogStats | samples needed at a similarity level |
+| analogPriorWeight | 20 | J | AnalogStats | shrinkage weight k |
+| priorEdge | 0.05 | J | AnalogStats | no-edge prior allowance |
+| targetReachShare | 0.65 | J | AnalogStats | capLegs65 reach share |
+| priorMfeCapLegs | 1.0 | J | AnalogStats | reach-cap prior with no samples |
+| coldStartAdd | 10 | J | ForecastEngine | extra confidence at cold start |
+| coldStartRiskMult | 0.5 | J | LotSizer | halved risk at cold start |
+| durationQuantile | 0.75 | J | AnalogStats | duration quantile of favPass |
+| durationFallbackFactor | 1.5 | J | AnalogStats | fallback duration multiplier |
+| minDurationBars | 6 | J | AnalogStats | duration clamp lower bound |
+| tierScaleB / tierScaleA / tierScaleAPlus | 1.0 / 1.4 / 2.0 | J | LotSizer | confidence-tier risk scale |

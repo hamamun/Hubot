@@ -316,6 +316,41 @@ private:
       p.indRegimeRisk         = 0.75;
       p.indVolCautionAdd      = 3;
       p.indVolCautionRisk     = 0.75;
+      //--- PART 6 (6.12): forecast baselines (class-independent) ------
+      p.fib382                 = 0.382;
+      p.fib50                  = 0.5;
+      p.fib618                 = 0.618;
+      p.rrMin                  = 1.2;
+      p.evMin                  = 0.10;
+      p.spreadMaxFracOfStop    = 0.12;
+      p.spreadPctLimit         = 90.0;
+      p.stopMaxPct             = 90.0;
+      p.approachGapSpreadMult  = 1.5;
+      p.approachGapThickMult   = 0.25;
+      p.swingMinAmpLegs        = 1.0;
+      p.swingHardLegs          = 2.0;
+      p.chaseMaxLegs           = 0.25;
+      p.limitExpiryBars        = 12;
+      p.limitOffsetThickMult   = 0.25;
+      p.analogWindowBars       = 144;
+      p.analogMaxSamples       = 2000;
+      p.favGrid[0] = 0.20; p.favGrid[1] = 0.35; p.favGrid[2] = 0.50; p.favGrid[3] = 0.75;
+      p.favGrid[4] = 1.00; p.favGrid[5] = 1.50; p.favGrid[6] = 2.00; p.favGrid[7] = 3.00;
+      p.advGrid[0] = 0.10; p.advGrid[1] = 0.20; p.advGrid[2] = 0.35; p.advGrid[3] = 0.50;
+      p.advGrid[4] = 0.75; p.advGrid[5] = 1.00; p.advGrid[6] = 1.50;
+      p.analogMinN             = 30;
+      p.analogPriorWeight      = 20.0;
+      p.priorEdge              = 0.05;
+      p.targetReachShare       = 0.65;
+      p.priorMfeCapLegs        = 1.0;
+      p.coldStartAdd           = 10;
+      p.coldStartRiskMult      = 0.5;
+      p.durationQuantile       = 0.75;
+      p.durationFallbackFactor = 1.5;
+      p.minDurationBars        = 6;
+      p.tierScaleB             = 1.0;
+      p.tierScaleA             = 1.4;
+      p.tierScaleAPlus         = 2.0;
       switch(cls)
         {
          case HB_CLASS_FOREX_MAJOR:

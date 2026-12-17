@@ -19,6 +19,9 @@
 #include <HuBot\StateStore.mqh>
 #include <HuBot\Confirmations\ConfAggregator.mqh>
 #include <HuBot\ReversalStateMachine.mqh>
+#include <HuBot\AnalogStats.mqh>
+#include <HuBot\ForecastEngine.mqh>
+#include <HuBot\Forecast\PlanAudit.mqh>
 
 //+------------------------------------------------------------------+
 //| CHB_Controller                                                    |
@@ -40,6 +43,9 @@ private:
    CHB_StructureEngine     m_struct;
    CHB_CandleReader        m_candles;
    CHB_StateStore          m_state;
+   CHB_AnalogStats         m_analogs;      // Part 6 (6.2)
+   CHB_ForecastEngine      m_forecast;     // Part 6 (6.1)
+   CHB_PlanAudit           m_planAudit;    // Part 6 (6.13)
    CHB_RiskManager         m_risk;      // Part 4 4.7.4 (stub until Part 7)
    CHB_ReversalSM          m_reversal;  // Part 4 4.12
    bool                    m_warmed;   // D30 warm-up finished
@@ -103,7 +109,8 @@ private:
 
    void SaveState()
      {
-      m_state.Save(&m_cal, &m_struct, &m_reversal);
+      m_state.Save(&m_cal, &m_struct, &m_reversal, &m_analogs);
+      m_analogs.SaveFile();                    // 6.2.2: analogs_<symbol>.dat
       m_lastStateSave = TimeCurrent();
      }
 
@@ -210,11 +217,42 @@ private:
       //--- step 4  : reversal engine (Part 4): anchors, candidates, gates
       m_reversal.OnNewBar(PERIOD_M5);
       //--- step 5  : confirmation aggregation + score -> Part 5
-      //--- step 6  : news, session and spread filters -> Part 6
+      //--- step 6  : Part 6 - analog windows advance, then one plan for
+      //|  the best CONFIRMED setup (6.1); rejects are coded, never orders
+      m_analogs.OnNewBar(PERIOD_M5);
+      BuildForecast();
       //--- step 7  : forecast and expectation value   -> Part 7
       //--- step 8  : risk and order management        -> Part 7
       //--- step 9  : decision log / CSV (Part 4, section 4.15)
       DrainDecisions();
+     }
+
+   //+---------------------------------------------------------------+
+   //| Part 6 (6.1/6.15): one plan per closed M5 bar for the best     |
+   //|  CONFIRMED setup; a rejection keeps the setup CONFIRMED and is |
+   //|  logged with its coded reason (the plan is asked again next    |
+   //|  bar). Never sends or modifies an order.                       |
+   //+---------------------------------------------------------------+
+   void BuildForecast()
+     {
+      SHB_Setup s;
+      if(!m_reversal.GetBestConfirmed(s))
+         return;                              // nothing confirmed: no plan
+      SHB_Forecast f;
+      ENUM_HB_FORECAST_REASON why = HB_FR_OK;
+      if(m_forecast.Build(s, f, why))
+        {
+         m_planAudit.RecordPlan(s, f, HB_FR_OK);
+         m_log.Info("FORECAST " + m_forecast.Explain(f));
+        }
+      else
+        {
+         //--- post-TP rejections still carry valid geometry (6.13)
+         if(f.tp > 0.0)
+            m_planAudit.RecordPlan(s, f, why);
+         m_log.Info("FORECAST REJECTED setup=" + IntegerToString(s.id)
+                    + " reason=" + HB_ForecastReasonName(why));
+        }
      }
 
    //+---------------------------------------------------------------+
@@ -406,8 +444,39 @@ public:
          m_log.Close();
          return(false);
         }
+      //--- 8c. Part 6: analog statistics (loads analogs_<symbol>.dat so
+      //|  the D48 replay below de-duplicates against a restart)
+      if(!m_analogs.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_log))
+        {
+         m_log.Error("AnalogStats initialization failed");
+         m_conf.Deinit();
+         m_cal.Deinit();
+         m_data.Deinit();
+         m_log.Close();
+         return(false);
+        }
+      //--- Part 6 (6.1/6.13): forecast facade + calibration audit
+      if(!m_forecast.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_struct,
+                          &m_candles, &m_analogs, &m_log))
+        {
+         m_log.Error("ForecastEngine initialization failed");
+         m_conf.Deinit();
+         m_cal.Deinit();
+         m_data.Deinit();
+         m_log.Close();
+         return(false);
+        }
+      if(!m_planAudit.Init(&m_prof, &m_lib, &m_log))
+        {
+         m_log.Error("PlanAudit initialization failed");
+         m_conf.Deinit();
+         m_cal.Deinit();
+         m_data.Deinit();
+         m_log.Close();
+         return(false);
+        }
       if(!m_reversal.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_struct, &m_candles,
-                          &m_conf, &m_risk, &m_log))
+                          &m_conf, &m_risk, &m_analogs, &m_log))
         {
          m_log.Error("Reversal engine initialization failed");
          m_conf.Deinit();
@@ -435,7 +504,7 @@ public:
       //--- 10. restore state (M); tester skips inside StateStore
       m_state.Init(_Symbol, m_magic, &m_log);
       bool found = false;
-      m_state.Load(&m_cal, found, &m_struct, &m_reversal);
+      m_state.Load(&m_cal, found, &m_struct, &m_reversal, &m_analogs);
       m_foundState = found;
       if(m_historyReady)
          SaveState();   // keep the on-disk snapshot fresh so re-attach restores (test 12)
@@ -485,6 +554,7 @@ public:
             m_struct.LogScorecard();   // daily Location Scorecard (D54 / test 22)
             CHB_ShadowAudit *shd = m_reversal.Shadow();
             shd.Report("daily");                  // 4.7.5 shadow audit
+            m_planAudit.Report("daily");          // Part 6 (6.13) calibration
             SaveState();
            }
          else
@@ -504,6 +574,7 @@ public:
       FunnelReport();            // Part 4 (4.15) end-of-run funnel
       CHB_ShadowAudit *shd = m_reversal.Shadow();
       shd.Report("tester");
+      m_planAudit.Report("tester");               // Part 6 (6.13) calibration
       return(0.0);
      }
 
@@ -562,6 +633,7 @@ public:
    void OnDeinit(const int reason)
      {
       SaveState();
+      m_planAudit.Report("end");  // Part 6 (6.13) final calibration snapshot
       m_struct.WriteZonesCsv();   // final zones snapshot (2.12)
       m_candles.WriteCandlesCsv(); // flush any queued candle rows (3.11)
       m_conf.Deinit();

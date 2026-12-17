@@ -307,6 +307,10 @@ public:
    //+---------------------------------------------------------------+
    bool GetPhase(const ENUM_TIMEFRAMES tf, const ENUM_HB_LAYER layer, SHB_PhaseInfo &out)
      { return(m_ph.GetScores(Tfi(tf), layer, out)); }
+   //--- Part 6 (6.4.1 MIDRANGE): the live RANGE band of a timeframe
+   bool GetRangeBand(const ENUM_TIMEFRAMES tf, const ENUM_HB_LAYER layer,
+                     double &highV, double &lowV)
+     { return(m_ph.GetRangeBand(Tfi(tf), layer, highV, lowV)); }
 
    int GetSwings(const ENUM_TIMEFRAMES tf, const ENUM_HB_LAYER layer, SHB_Swing &out[],
                  const int maxCount, const bool includeSuperseded = false)
