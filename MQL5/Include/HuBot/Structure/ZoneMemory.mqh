@@ -952,9 +952,24 @@ public:
    int GetZones(const double fromPrice, const double toPrice, const double minScore,
                 SHB_Zone &out[]) const
      {
+      int zoneCount = m_zoneN;
+      if(zoneCount < 0)
+         zoneCount = 0;
+      if(zoneCount > HB_MAX_ZONES_TOTAL)
+         zoneCount = HB_MAX_ZONES_TOTAL;
+
+      // Static output arrays cannot be resized. Respect their declared capacity;
+      // dynamic arrays are sized to the active-zone count before copying.
+      const bool dynamicOut = ArrayIsDynamic(out);
+      int outCapacity = ArraySize(out);
+      if(dynamicOut)
+        {
+         int resized = ArrayResize(out, zoneCount);
+         outCapacity = (resized >= 0) ? resized : ArraySize(out);
+        }
+
       int k = 0;
-      ArrayResize(out, m_zoneN);
-      for(int i = 0; i < m_zoneN; i++)
+      for(int i = 0; i < zoneCount && k < outCapacity; i++)
         {
          if(m_zones[i].score < minScore)
             continue;
@@ -962,7 +977,8 @@ public:
             continue;
          out[k++] = m_zones[i];
         }
-      ArrayResize(out, k);
+      if(dynamicOut)
+         ArrayResize(out, k);
       return(k);
      }
 
