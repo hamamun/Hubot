@@ -15,6 +15,7 @@
 #include <HuBot\Calibrator.mqh>
 #include <HuBot\StructureEngine.mqh>
 #include <HuBot\ReversalStateMachine.mqh>
+#include <HuBot\AnalogStats.mqh>
 
 //+------------------------------------------------------------------+
 //| CHB_StateStore                                                    |
@@ -48,7 +49,7 @@ public:
    //--- write the whole snapshot (Part 1: calibration values,
    //|  Part 2: phase/events/zones/scorecard)
    bool Save(CHB_Calibrator *cal, CHB_StructureEngine *engine = NULL,
-             CHB_ReversalSM *reversal = NULL)
+             CHB_ReversalSM *reversal = NULL, CHB_AnalogStats *analogs = NULL)
      {
       if(!m_enabled)
          return(true);
@@ -68,6 +69,8 @@ public:
          ok = engine.SaveState(h) && ok;
       if(reversal != NULL)
          ok = reversal.SaveState(h) && ok;
+         if(analogs != NULL)
+            ok = analogs.SaveState(h) && ok;
       FileClose(h);
       if(m_log != NULL && ok)
          m_log.Debug("StateStore: saved " + m_path);
@@ -79,7 +82,7 @@ public:
    //|  Engine keys are read first, then the file rewinds for the
    //|  calibrator (each side ignores the other's keys).
    bool Load(CHB_Calibrator *cal, bool &foundFile, CHB_StructureEngine *engine = NULL,
-             CHB_ReversalSM *reversal = NULL)
+             CHB_ReversalSM *reversal = NULL, CHB_AnalogStats *analogs = NULL)
      {
       foundFile = false;
       if(!m_enabled)
@@ -107,6 +110,10 @@ public:
       FileSeek(h, 0, SEEK_SET);
       if(reversal != NULL)
          ok = reversal.LoadState(h) && ok;
+      //--- Part 6 keys (analog.*) get their own pass
+      FileSeek(h, 0, SEEK_SET);
+      if(analogs != NULL)
+         ok = analogs.LoadState(h) && ok;
       FileClose(h);
       foundFile = (engFound || innerFound);
       if(m_log != NULL && foundFile)

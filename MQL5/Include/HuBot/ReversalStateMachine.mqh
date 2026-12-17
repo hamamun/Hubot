@@ -27,6 +27,7 @@
 #include <HuBot\CandleReader.mqh>
 #include <HuBot\Confirmations\ConfAggregator.mqh>
 #include <HuBot\RiskManager.mqh>
+#include <HuBot\AnalogStats.mqh>
 #include <HuBot\Reversal\SetupBook.mqh>
 #include <HuBot\Reversal\SetupScanner.mqh>
 #include <HuBot\Reversal\RealityChecks.mqh>
@@ -50,6 +51,7 @@ private:
    CHB_CandleReader      *m_candles;
    CHB_ConfAggregator    *m_ind;
    CHB_RiskManager       *m_risk;
+   CHB_AnalogStats       *m_analogs;   // Part 6 (6.2.2): CONFIRMED -> samples
    CHB_Logger            *m_log;
    ENUM_HB_INSTRUMENT_CLASS m_cls;
    SHB_Params             m_p5;
@@ -540,10 +542,13 @@ private:
                   //--- D48: CONFIRMED during replay is never executable
                   m_book.Get(idx, s);
                   s.historical = true;
+                  s.confirmTime = now;    // gates-passed moment (6.2.2)
                   m_book.Put(idx, s);
                   m_book.SetState(idx, HB_SS_EXPIRED, now, "HISTORICAL");
                   m_book.Get(idx, s);
                   Push(s, "EXPIRED");
+                  //--- 6.2.2: history replay sample (never executable)
+                  m_analogs.RegisterConfirmed(s, haveBar ? bar.close : s.candidateExtreme, true);
                  }
                else
                  {
@@ -558,6 +563,8 @@ private:
                   //--- Part 5 (5.12): reference trade for every CONFIRMED setup
                   m_shadow.RecordReference(s, m_ind.Evaluate(s.direction, s),
                                            now, haveBar ? bar.close : s.candidateExtreme);
+                  //--- 6.2.2: live sample (pending until its window closes)
+                  m_analogs.RegisterConfirmed(s, haveBar ? bar.close : s.candidateExtreme, false);
                  }
               }
             m_book.Get(idx, s);
@@ -616,14 +623,14 @@ public:
              CHB_ParamLibrary *lib, CHB_Calibrator *cal,
              CHB_StructureEngine *structure, CHB_CandleReader *candles,
              CHB_ConfAggregator *indicators, CHB_RiskManager *risk,
-             CHB_Logger *log)
+             CHB_AnalogStats *analogs, CHB_Logger *log)
      {
       m_data = data; m_prof = profile; m_lib = lib; m_cal = cal;
       m_struct = structure; m_candles = candles; m_ind = indicators;
-      m_risk = risk; m_log = log;
+      m_risk = risk; m_analogs = analogs; m_log = log;
       if(m_data == NULL || m_prof == NULL || m_lib == NULL || m_cal == NULL
          || m_struct == NULL || m_candles == NULL || m_ind == NULL
-         || m_risk == NULL || m_log == NULL)
+         || m_risk == NULL || m_analogs == NULL || m_log == NULL)
          return(false);
       m_cls = m_prof.Class();
       m_p5 = m_lib.Get(m_cls, PERIOD_M5);

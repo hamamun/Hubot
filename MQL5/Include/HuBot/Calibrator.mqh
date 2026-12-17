@@ -691,6 +691,9 @@ public:
    //--- SwingMinAmplitude input: percentile p of the raw-leg amplitudes
    double LegAmpPercentile(const int t, const double p) const
      { return(t >= 0 && t < HB_TF_COUNT && m_legAmp[t] != NULL ? m_legAmp[t].Percentile(p) : 0.0); }
+   //--- Part 6 (6.12): symbol spread limit (percentile of median spreads)
+   double SpreadPercentile(const int t, const double p) const
+     { return(t >= 0 && t < HB_TF_COUNT && m_spread[t] != NULL ? m_spread[t].Percentile(p) : 0.0); }
    double GapPercentile(const int t, const double p) const
      { return(t >= 0 && t < HB_TF_COUNT && m_gap[t] != NULL ? m_gap[t].Percentile(p) : 0.0); }
    double LegSpeedPercentile(const int t, const double p) const

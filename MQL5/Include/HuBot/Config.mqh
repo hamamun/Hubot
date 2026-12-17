@@ -417,6 +417,39 @@ struct SHB_Params
    double            indRegimeRisk;         // 0.75 (J)
    int               indVolCautionAdd;      // 3 (J)
    double            indVolCautionRisk;     // 0.75 (J)
+   //--- PART 6 (6.12): forecast engine --------------------------------
+   double            fib382;                // 0.382 (S)
+   double            fib50;                 // 0.5 (S)
+   double            fib618;                // 0.618 (S)
+   double            rrMin;                 // 1.2 (J)
+   double            evMin;                 // 0.10 R (J)
+   double            spreadMaxFracOfStop;   // 0.12 (J)
+   double            spreadPctLimit;        // 90th percentile (J)
+   double            stopMaxPct;            // 90 (J)
+   double            approachGapSpreadMult; // 1.5 (J)
+   double            approachGapThickMult;  // 0.25 (J)
+   double            swingMinAmpLegs;       // 1.0 (J)
+   double            swingHardLegs;         // 2.0 (J)
+   double            chaseMaxLegs;          // 0.25 (J)
+   int               limitExpiryBars;       // 12 (J)
+   double            limitOffsetThickMult;  // 0.25 (J)
+   int               analogWindowBars;      // 144 (J)
+   int               analogMaxSamples;      // 2000 (J)
+   double            favGrid[8];            // 0.20 0.35 0.50 0.75 1.00 1.50 2.00 3.00 (J)
+   double            advGrid[7];            // 0.10 0.20 0.35 0.50 0.75 1.00 1.50 (J)
+   int               analogMinN;            // 30 (J)
+   double            analogPriorWeight;     // 20 (J)
+   double            priorEdge;             // 0.05 (J)
+   double            targetReachShare;      // 0.65 (J)
+   double            priorMfeCapLegs;       // 1.0 (J)
+   double            coldStartAdd;          // 10 (J)
+   double            coldStartRiskMult;     // 0.5 (J)
+   double            durationQuantile;      // 0.75 (J)
+   double            durationFallbackFactor;// 1.5 (J)
+   int               minDurationBars;       // 6 (J)
+   double            tierScaleB;            // 1.0 (J)
+   double            tierScaleA;            // 1.4 (J)
+   double            tierScaleAPlus;        // 2.0 (J)
   };
 
 //+------------------------------------------------------------------+
@@ -941,6 +974,94 @@ struct SHB_Setup
    double   resultR;                   // set by MarkClosed
    string   endReason;
    string   reasons;                   // human-readable explanation
+  };
+
+//+------------------------------------------------------------------+
+//| PART 6 (6.10): forecast engine enums and records                 |
+//+------------------------------------------------------------------+
+enum ENUM_HB_ENTRY_TYPE { HB_ENTRY_MARKET = 0, HB_ENTRY_LIMIT };
+
+enum ENUM_HB_OBST_KIND  { HB_OBS_ZONE = 0, HB_OBS_PREV_DAY_WEEK, HB_OBS_SWING, HB_OBS_FIB,
+                          HB_OBS_MIDRANGE, HB_OBS_CAP_ONLY };
+enum ENUM_HB_FORECAST_REASON { HB_FR_OK = 0, HB_FR_STOP_TOO_WIDE, HB_FR_STOP_TOO_TIGHT, HB_FR_SPREAD_HIGH,
+                               HB_FR_NO_TARGET, HB_FR_HARD_OBSTACLE, HB_FR_RR_LOW, HB_FR_NOT_REACHABLE,
+                               HB_FR_EV_LOW, HB_FR_LOT_MIN_RISK, HB_FR_CHASING,
+                               HB_FR_COLD_START_CONFIDENCE, HB_FR_INVALID_PLAN };
+
+//--- Part 6: the 13 build reasons as log text (F1-F9 + OK)
+string HB_ForecastReasonName(const ENUM_HB_FORECAST_REASON r)
+{
+   switch(r)
+     {
+      case HB_FR_OK:                    return("OK");
+      case HB_FR_INVALID_SETUP:         return("INVALID_SETUP");
+      case HB_FR_STOP_TOO_WIDE:         return("STOP_TOO_WIDE");
+      case HB_FR_STOP_TOO_TIGHT:        return("STOP_TOO_TIGHT");
+      case HB_FR_SPREAD_HIGH:           return("SPREAD_HIGH");
+      case HB_FR_HARD_OBSTACLE:         return("HARD_OBSTACLE");
+      case HB_FR_NO_TARGET:             return("NO_TARGET");
+      case HB_FR_RR_LOW:                return("RR_LOW");
+      case HB_FR_NOT_REACHABLE:         return("NOT_REACHABLE");
+      case HB_FR_CHASING:               return("CHASING");
+      case HB_FR_EV_LOW:                return("EV_LOW");
+      case HB_FR_COLD_START_CONFIDENCE: return("COLD_START_CONFIDENCE");
+      case HB_FR_LOT_MIN_RISK:          return("LOT_MIN_RISK");
+      default:                          return("INVALID_PLAN");
+     }
+}
+struct SHB_AnalogSample
+  {
+   datetime confirmTime;
+   int      direction;
+   ENUM_HB_REVERSAL_CLASS reversalClass;
+   ENUM_HB_LOC_QUALITY    locationQuality;
+   ENUM_HB_TIER           tier;
+   double   refEntry, extreme;
+   bool     historical;
+   bool     pending;
+   double   mfeLegs, maeLegs;
+   int      favPass[8];                 // M5 bars to first reach each FAV level, -1 = never
+   int      advPass[7];                 // M5 bars to first reach each ADV level, -1 = never
+  };
+
+struct SHB_AnalogQuery
+  {
+   int      n;                          // finalized samples used
+   int      level;                      // 1..4 (4 = prior only)
+   double   p, pEmp;                    // shrunk and empirical odds
+   double   capLegs65;                  // reach cap in legs
+   int      durationBars;
+   bool     coldStart;
+  };
+
+//--- extends and supersedes the reserved Part 1 forecast record (K)
+struct SHB_Forecast
+  {
+   int      setupId;
+   int      direction;                  // +1 / -1
+   double   confidence;                 // 0..100
+   ENUM_HB_TIER tier;
+   int      zoneId;                     // anchor zone id (or -1)
+   ENUM_HB_ENTRY_TYPE entryType;
+   double   entry;                      // market reference or limit price
+   double   sl, tp;
+   double   stopDist;                   // S in price
+   double   penBuf, spreadBuf;
+   ENUM_HB_OBST_KIND tpKind;
+   bool     tpCapped;
+   double   rr;
+   double   p, ev;                      // spread-aware odds and expected value (R)
+   int      analogN, analogLevel;
+   bool     coldStart;
+   double   riskPct, riskMoney, riskMult;
+   double   lots;
+   int      durationBars;               // on M5
+   int      timeStopBars;
+   double   progressLevel;
+   int      expiryBars;                 // pending order lifetime (M5 bars); 0 for market
+   datetime expiry;
+   double   cancelLevel;                // cancel a pending order if price reaches it (tp)
+   string   reasons;                    // human-readable explanation
   };
 
 #endif // HUBOT_CONFIG_MQH
