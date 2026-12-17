@@ -351,6 +351,40 @@ private:
       p.tierScaleB             = 1.0;
       p.tierScaleA             = 1.4;
       p.tierScaleAPlus         = 2.0;
+      //--- PART 7 (7.10): execution, risk and management -------------
+      p.maxRetries              = 3;
+      p.execWaitBaseMs          = 250;      // waits 250, 500, 1000 ms
+      p.deviationFracOfStop     = 0.10;
+      p.deviationMinSpreadMult  = 3.0;
+      p.execCooldownBars        = 3;
+      p.beMinLegs               = 0.30;
+      p.beOffsetThickMult       = 0.10;
+      p.trailMinStepLegs        = 0.10;
+      p.maxHoldBars             = 144;
+      p.longClosureHours        = 12;
+      p.noEntryBeforeClosureMin = 90;
+      p.flatBeforeClosureMin    = 10;
+      p.lossThresholdR          = 0.25;
+      p.maxAccountThresholdAdd  = 12;
+      p.probationHours          = 6;
+      p.haltCheckSec            = 10;
+      p.lockDailyPct            = 3.0;
+      p.lockDrawdownPct         = 10.0;
+      p.lockOpenRiskPct         = 1.5;
+      p.lockMarginMaxFreePct    = 50.0;
+      p.ladderDailyLossPct      = 1.5;
+      p.ladderDailyMult         = 0.50;
+      p.ladderDd1Pct            = 4.0;
+      p.ladderDd1Mult           = 0.75;
+      p.ladderDd1Add            = 3;
+      p.ladderDd2Pct            = 7.0;
+      p.ladderDd2Mult           = 0.50;
+      p.ladderDd2Add            = 8;
+      p.ladderStreakMult        = 0.75;
+      p.ladderStreakAdd         = 5;
+      p.ladderProbationMult     = 0.50;
+      p.ladderProbationAdd      = 8;
+      p.riskMultFloor           = 0.25;
       switch(cls)
         {
          case HB_CLASS_FOREX_MAJOR:
