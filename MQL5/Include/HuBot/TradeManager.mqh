@@ -309,6 +309,20 @@ public:
    void SetLedger(CHB_TradeLedger *l)       { m_ledger = l; }
    void SetFilesOn(const bool on)           { m_filesOn = on; }
 
+   //--- Part 9 read-only dashboard snapshot; no state is changed.
+   bool GetStateBySetup(const int setupId, SHB_TradeState &out) const
+     {
+      if(setupId < 0)
+         return(false);
+      for(int i = 0; i < ArraySize(m_mem); i++)
+         if(m_mem[i].st.setupId == setupId)
+           {
+            out = m_mem[i].st;
+            return(true);
+           }
+      return(false);
+     }
+
    //--- called right after a successful submit (7.8 step 4)
    void Register(const SHB_Forecast &plan, const double lots)
      {

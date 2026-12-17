@@ -26,6 +26,22 @@ private:
    bool                   m_newsTesterLogged;  // OPEN-11: log the tester skip once
    datetime               m_newsCacheAt;
    bool                   m_newsCacheVal;
+   bool                   m_hasSessionSchedule;
+
+   bool   HasTradingSessions() const
+     {
+      if(m_prof == NULL)
+         return(false);
+      for(int day = 0; day < 7; day++)
+        {
+         const ENUM_DAY_OF_WEEK dow = (ENUM_DAY_OF_WEEK)day;
+         datetime sessionFrom = 0, sessionTo = 0;
+         if(SymbolInfoSessionTrade(m_prof.Symbol(), dow, 0,
+                                   sessionFrom, sessionTo))
+            return(true);
+        }
+      return(false);
+     }
 
    //--- all session boundaries (start, end) within the requested time range
    bool   Boundaries(const datetime from, const datetime to,
@@ -78,6 +94,32 @@ public:
       m_newsTesterLogged = false;
       m_newsCacheAt      = 0;
       m_newsCacheVal     = false;
+      m_hasSessionSchedule = HasTradingSessions();
+     }
+
+   //--- Dashboard-only schedule capability; does not advance clock state.
+   bool HasSessionSchedule() const
+     {
+      return(m_hasSessionSchedule);
+     }
+
+   //--- Part 9 read-only session check for the dashboard.
+   bool IsMarketOpenNow()
+     {
+      if(m_prof == NULL)
+         return(false);
+      datetime now = TimeTradeServer();
+      if(now <= 0)
+         now = TimeCurrent();
+      if(now <= 0)
+         return(false);
+      datetime starts[], ends[];
+      if(!Boundaries(now - 86400, now + 86400, starts, ends))
+         return(false);
+      for(int i = 0; i < ArraySize(starts); i++)
+         if(now >= starts[i] && now < ends[i])
+            return(true);
+      return(false);
      }
 
    //--- next session end after now (the next closure)

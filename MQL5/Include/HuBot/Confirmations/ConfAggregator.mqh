@@ -167,6 +167,10 @@ public:
       return(r);
      }
 
+   //--- Part 9 read-only market-data snapshot for the dashboard.
+   double RegimeER(const int t) const
+     { return(m_cREG != NULL ? m_cREG.ER(t) : 0.0); }
+
    bool Init(CHB_DataManager *data, CHB_InstrumentProfile *prof, CHB_ParamLibrary *lib,
              CHB_Calibrator *cal, CHB_Logger *log,
              CHB_StructureEngine *structure, CHB_CandleReader *candles)

@@ -23,6 +23,12 @@ private:
    bool              m_logOk;
    bool              m_csvOk;
    bool              m_filesWarned;
+   //--- read-only mirror of the latest row written to the decision CSV
+   datetime          m_latestDecisionTime;
+   int               m_latestDecisionDirection;
+   string            m_latestDecisionEvent;
+   string            m_latestDecisionState;
+   string            m_latestDecisionReason;
 
    //--- escape one CSV field (quotes + doubles quotes; commas made safe)
    string CsvEscape(const string s) const
@@ -32,6 +38,75 @@ private:
       if(StringFind(t, ",") >= 0 || StringFind(t, "\"") >= 0 || StringFind(t, ";") >= 0)
          t = "\"" + t + "\"";
       return(t);
+     }
+
+   bool ParseCsvLine(const string line, string &fields[]) const
+     {
+      ArrayResize(fields, 0);
+      string field = "";
+      bool inQuotes = false;
+      int count = 0;
+      const int length = StringLen(line);
+      for(int i = 0; i < length; i++)
+        {
+         const string ch = StringSubstr(line, i, 1);
+         if(ch == "\"")
+           {
+            if(inQuotes && i + 1 < length
+               && StringSubstr(line, i + 1, 1) == "\"")
+              {
+               field += "\"";
+               i++;
+              }
+            else
+               inQuotes = !inQuotes;
+            continue;
+           }
+         if(ch == "," && !inQuotes)
+           {
+            ArrayResize(fields, count + 1);
+            fields[count] = field;
+            count++;
+            field = "";
+            continue;
+           }
+         field += ch;
+        }
+      if(inQuotes)
+         return(false);
+      ArrayResize(fields, count + 1);
+      fields[count] = field;
+      return(true);
+     }
+
+   //--- seed the dashboard snapshot from the existing decision CSV on attach
+   void LoadLatestDecision()
+     {
+      if(m_csvHandle == INVALID_HANDLE)
+         return;
+      FileSeek(m_csvHandle, 0, SEEK_SET);
+      while(!FileIsEnding(m_csvHandle))
+        {
+         const string line = FileReadString(m_csvHandle);
+         if(StringLen(line) == 0 || StringFind(line, "time,") == 0)
+            continue;
+         string fields[];
+         if(!ParseCsvLine(line, fields) || ArraySize(fields) < 5)
+            continue;                      // ignore malformed / legacy rows
+         const datetime when = StringToTime(fields[0]);
+         const int direction = (int)StringToInteger(fields[2]);
+         if(when <= 0 || (direction != 1 && direction != -1))
+            continue;
+         if(when >= m_latestDecisionTime)
+           {
+            m_latestDecisionTime      = when;
+            m_latestDecisionDirection = direction;
+            m_latestDecisionEvent     = fields[3];
+            m_latestDecisionState     = fields[4];
+            m_latestDecisionReason    = fields[ArraySize(fields) - 1];
+           }
+        }
+      FileSeek(m_csvHandle, 0, SEEK_END);
      }
 
    //--- one line to Experts tab and to the log file
@@ -77,6 +152,11 @@ public:
       m_logOk       = false;
       m_csvOk       = false;
       m_filesWarned = false;
+      m_latestDecisionTime      = 0;
+      m_latestDecisionDirection = 0;
+      m_latestDecisionEvent     = "";
+      m_latestDecisionState     = "";
+      m_latestDecisionReason    = "";
 
       // file names use the sanitized symbol (broker symbols may contain '.')
       string fsym = HB_SanitizeName(symbol);
@@ -94,6 +174,7 @@ public:
       m_csvHandle = FileOpen(csvName, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI, '\n', CP_ACP);
       if(m_csvHandle != INVALID_HANDLE)
         {
+         bool canLoadLatestDecision = true;
          long size = (long)FileSize(m_csvHandle);
          FileSeek(m_csvHandle, 0, SEEK_END);
          if(size == 0)
@@ -112,6 +193,7 @@ public:
               {
                FileClose(m_csvHandle);
                m_csvHandle = FileOpen(csvName, FILE_WRITE | FILE_TXT | FILE_ANSI, '\n', CP_ACP);
+               canLoadLatestDecision = false; // this handle is write-only after the upgrade
                WriteCsvRaw("time,setupId,direction,event,state,anchorKind,anchorId,anchorBand,"
                         "c1,c2,c3,c4,c5,c6,c7,PA,IND,s1,s2,s3,s4,s5,s6,s7,"
                         "confidence,tier,proofMask,waitMask,cautionMask,thresholdAdd,"
@@ -120,6 +202,8 @@ public:
               }
             FileSeek(m_csvHandle, 0, SEEK_END);
            }
+         if(canLoadLatestDecision)
+            LoadLatestDecision();
          m_csvOk = true;
         }
       if(!m_logOk || !m_csvOk)
@@ -139,6 +223,17 @@ public:
    void Info(const string msg)  { Out(HB_LOG_INFO,  msg); }
    void Debug(const string msg) { Out(HB_LOG_DEBUG, msg); }
 
+   //--- read-only dashboard view of the latest decision-CSV row
+   void LatestDecision(datetime &when, int &direction, string &ev,
+                       string &state, string &reason) const
+     {
+      when      = m_latestDecisionTime;
+      direction = m_latestDecisionDirection;
+      ev        = m_latestDecisionEvent;
+      state     = m_latestDecisionState;
+      reason    = m_latestDecisionReason;
+     }
+
    //+------------------------------------------------------------------+
    //| Part 4 (4.15): one row per setup state change                    |
    //| s1..s7 = the seven indicator scores from the last refresh (5.11) |
@@ -146,6 +241,14 @@ public:
    void SetupDecisionRow(const SHB_Setup &s, const string ev, const string session,
                          const string spread)
      {
+      if(s.lastUpdateTime >= m_latestDecisionTime)
+        {
+         m_latestDecisionTime      = s.lastUpdateTime;
+         m_latestDecisionDirection = s.direction;
+         m_latestDecisionEvent     = ev;
+         m_latestDecisionState     = SetupStateName(s.state);
+         m_latestDecisionReason    = s.endReason;
+        }
       if(m_csvHandle == INVALID_HANDLE)
          return;
       string band = DoubleToString(s.anchorLower, 5) + ".." + DoubleToString(s.anchorUpper, 5);
