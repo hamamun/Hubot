@@ -193,8 +193,9 @@ public:
       //--- 1) store new stories: ids, counters, CREATED rows, INFO log
       for(int i = 0; i < count; i++)
         {
-         if(m_filled[t] >= HB_STORY_RING)
-            break;   // ring full: oldest story drops out of the query window
+         //--- ring full: this write overwrites the oldest story, which
+         //|  drops out of the query window (same contract as CandleMetrics:
+         //|  m_head stays monotonic, m_filled is capped at HB_STORY_RING)
          int slot = (int)(m_head[t] % HB_STORY_RING);
          SHB_StoryRec r;
          r.s    = stories[i];
@@ -202,7 +203,8 @@ public:
          r.seq  = m_seq[t];
          m_ring[t * HB_STORY_RING + slot] = r;
          m_head[t]++;
-         m_filled[t]++;
+         if(m_filled[t] < HB_STORY_RING)
+            m_filled[t]++;
          //--- counters
          m_follow[t][0]++;   // PENDING
          int ms = MonthSlot(r.s.completionTime);
