@@ -44,7 +44,7 @@ private:
    CHB_Calibrator       *m_cal;
    CHB_ParamLibrary     *m_lib;
    CHB_Logger           *m_log;
-   CHB_Params            m_p;
+   SHB_Params            m_p;
    string                m_pickReason;
 
    //--- the five floors of 8.3; fl[] is resized to 5, 0.0 = inactive;

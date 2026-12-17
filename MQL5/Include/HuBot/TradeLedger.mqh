@@ -89,8 +89,8 @@ public:
       int count = 0;
       for(int i = 0; i < deals; i++)
         {
-         const long ticket = HistoryDealGetTicket(i);
-         if(ticket <= 0)
+         const ulong ticket = HistoryDealGetTicket(i);
+         if(ticket == 0)
             continue;
          if(!IsHuBotDeal(HistoryDealGetInteger(ticket, DEAL_MAGIC)))
             continue;
@@ -128,8 +128,8 @@ public:
          rec.maeR           = 0.0;
          rec.tier           = HB_TIER_NONE;
          rec.confidence     = 0.0;
-         rec.reversalClass  = HB_RC_NONE;
-         rec.locationQuality= HB_LOC_NONE;
+         rec.reversalClass  = HB_RCLASS_UNKNOWN;
+         rec.locationQuality= HB_LQ_NONE;
          rec.slippagePoints = 0.0;
          rec.spreadAtSend   = 0.0;
          rec.latencyMs      = 0;
@@ -201,15 +201,16 @@ public:
    int PaperCount() const { return(ArraySize(m_paperTrades)); }
 
    //--- persistence (StateStore pass: paper records, key=value lines)
-   void SaveState(const int file_h)
+   bool SaveState(const int file_h)
      {
       if(file_h == INVALID_HANDLE)
-         return;
-      FileWriteString(file_h, "lg.count=" + IntegerToString(ArraySize(m_paperTrades)) + "\n");
+         return(false);
+      if(FileWriteString(file_h, "lg.count=" + IntegerToString(ArraySize(m_paperTrades)) + "\n") == 0)
+         return(false);
       for(int i = 0; i < ArraySize(m_paperTrades); i++)
         {
          const SHB_TradeRecord r = m_paperTrades[i];
-         FileWriteString(file_h, "lg.rec=" +
+         const uint written = FileWriteString(file_h, "lg.rec=" +
                         IntegerToString((long)r.ticket) + "\t" +
                         IntegerToString(r.setupId) + "\t" +
                         IntegerToString(r.direction) + "\t" +
@@ -226,7 +227,10 @@ public:
                         IntegerToString((int)r.exitReason) + "\t" +
                         IntegerToString(r.barsHeld) + "\t" +
                         (r.paper ? "1" : "0") + "\n");
+         if(written == 0)
+            return(false);
         }
+      return(true);
      }
    bool LoadState(const int file_h)
      {

@@ -27,28 +27,41 @@ private:
    datetime               m_newsCacheAt;
    bool                   m_newsCacheVal;
 
-   //--- all session boundaries (start, end) within [from, to] across two weeks
+   //--- all session boundaries (start, end) within the requested time range
    bool   Boundaries(const datetime from, const datetime to,
                      datetime &starts[], datetime &ends[])
      {
       ArrayResize(starts, 0);
       ArrayResize(ends, 0);
-      for(int d = 0; d < 14; d++)
+      if(to <= from)
+         return(false);
+      MqlDateTime firstDay;
+      if(!TimeToStruct(from, firstDay))
+         return(false);
+      const int secondsIntoDay = firstDay.hour * 3600 + firstDay.min * 60 + firstDay.sec;
+      const datetime firstMidnight = from - secondsIntoDay;
+      const int dayCount = (int)((to - firstMidnight + 86399) / 86400);
+      for(int d = 0; d <= dayCount; d++)
         {
-         const ENUM_DAY_OF_WEEK dow = (ENUM_DAY_OF_WEEK)(((int)TimeDayOfWeek(from) + d) % 7);
-         for(uint s = 0; s < 16; s++)
+         const ENUM_DAY_OF_WEEK dow = (ENUM_DAY_OF_WEEK)((firstDay.day_of_week + d) % 7);
+         const datetime dayStart = firstMidnight + (datetime)d * 86400;
+         for(uint session = 0; session < 16; session++)
            {
-            datetime st = 0, nx = 0;
-            if(!SymbolInfoSessionTrade(m_prof.Symbol(), dow, s, st, nx))
+            datetime sessionFrom = 0, sessionTo = 0;
+            if(!SymbolInfoSessionTrade(m_prof.Symbol(), dow, session, sessionFrom, sessionTo))
                break;                      // no more sessions that day
+            //--- SymbolInfoSessionTrade returns seconds from midnight in datetime slots.
+            datetime st = dayStart + sessionFrom;
+            datetime nx = dayStart + sessionTo;
+            if(nx <= st)
+               nx += 86400;                 // overnight session crosses midnight
             if(nx > from && st < to)
               {
-               int n1 = ArraySize(starts);
-               ArrayResize(starts, n1 + 1);
-               starts[n1] = st;
-               int n2 = ArraySize(ends);
-               ArrayResize(ends, n2 + 1);
-               ends[n2] = nx;
+               const int n = ArraySize(starts);
+               ArrayResize(starts, n + 1);
+               starts[n] = st;
+               ArrayResize(ends, n + 1);
+               ends[n] = nx;
               }
            }
         }
@@ -156,29 +169,32 @@ public:
          return(m_newsCacheVal);
       m_newsCacheAt  = TimeCurrent();
       m_newsCacheVal = false;
-      string     names[], countries[];
-      ENUM_CALENDAR_IMPORTANCE imps[];
-      ENUM_CALENDAR_EVENT_TYPE  types[];
+      MqlCalendarValue values[];
       const datetime from = TimeCurrent() - 900;
       const datetime to   = TimeCurrent() + 900;
-      if(CalendarValueHistory(from, to, names, countries, imps, types))
+      const int valueCount = CalendarValueHistory(values, from, to, "", "");
+      const int count = (valueCount < ArraySize(values) ? valueCount : ArraySize(values));
+      for(int i = 0; i < count; i++)
         {
-         for(int i = 0; i < ArraySize(names); i++)
+         MqlCalendarEvent event;
+         if(!CalendarEventById(values[i].event_id, event) ||
+            event.importance != CALENDAR_IMPORTANCE_HIGH)
+            continue;
+         string currency = "";
+         MqlCalendarCountry country;
+         if(CalendarCountryById(event.country_id, country))
+            currency = country.currency;
+         bool titleHit = false;
+         string lower = event.name;
+         StringToLower(lower);
+         if(StringFind(lower, "war") >= 0 ||
+            StringFind(lower, "attack") >= 0 ||
+            StringFind(lower, "crash") >= 0)
+            titleHit = true;
+         if(currency == "USD" || titleHit)
            {
-            if(imps[i] != CALENDAR_IMPORTANCE_HIGH)
-               continue;
-            bool titleHit = false;
-            string lower = names[i];
-            StringToLower(lower);
-            if(StringFind(lower, "war") >= 0 ||
-               StringFind(lower, "attack") >= 0 ||
-               StringFind(lower, "crash") >= 0)
-               titleHit = true;
-            if(countries[i] == "USD" || titleHit)
-              {
-               m_newsCacheVal = true;
-               break;
-              }
+            m_newsCacheVal = true;
+            break;
            }
         }
       return(m_newsCacheVal);
