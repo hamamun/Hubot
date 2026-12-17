@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
-//| TradeManager.mqh  -  Part 7 (7.4, 7.5, 7.6)                       |
+//| TradeManager.mqh  -  Parts 7-8 (management + trail floors)       |
 //| Manages what is already live: cancels, invalidation, time stop,   |
-//| max hold, flat-before-closure, break-even, structure trailing,    |
+//| max hold, flat-before-closure, break-even and trail floors,       |
 //| and the excursion bookkeeping. It owns the canonical trade states |
 //| (full plan + management flags); facts (prices, tickets) are       |
 //| refreshed from the broker every bar and merged by setupId.        |
@@ -21,6 +21,7 @@
 #include "MarketClock.mqh"
 #include "StructureEngine.mqh"
 #include "ReversalStateMachine.mqh"
+#include "TrailManager.mqh"
 
 //--- one management record per live trade (facts refreshed, flags kept)
 struct SHB_TradeMem
@@ -28,6 +29,7 @@ struct SHB_TradeMem
    SHB_TradeState st;       // canonical state (plan + flags + facts)
    datetime lastModBar;     // once-per-bar guard for stop changes
    bool     seen;           // merge marker for the current bar
+   string   stopMoveReason; // Part 8 (8.7): BE / F2..F5 of the last stop move
   };
 
 class CHB_TradeManager
@@ -42,9 +44,28 @@ private:
    CHB_ReversalSM       *m_rsm;
    CHB_StructureEngine  *m_struct;
    CHB_TradeLedger      *m_ledger;
+   CHB_TrailManager     *m_trail;        // Part 8 (8.4): floors, compute only
    CHB_MarketClock       m_clock;
    SHB_TradeMem          m_mem[];
    bool                  m_filesOn;
+   //--- Part 8 (8.7): closed trades per trail profile, for the deinit summary
+   int                   m_profCnt[4];
+   double                m_profSumR[4];
+
+   //--- Part 8 (8.1): pick the profile once at fill (or at adoption)
+   void PickProfileFor(SHB_TradeState &s)
+     {
+      if(m_trail == NULL || s.trailProfile != HB_TRAIL_NONE)
+         return;                          // locked for the trade (never re-picked)
+      s.trailProfile = m_trail.PickProfile();
+      if(m_log != NULL)
+        {
+         const string side = (s.direction > 0 ? "BUY" : "SELL");
+         m_log.Info("TRAIL PROFILE " + side
+                    + " ticket " + IntegerToString((long)s.ticket) + ": "
+                    + ProfileName(s.trailProfile) + " " + m_trail.PickReason());
+        }
+     }
 
    //--- state lookup by setupId (one trade per setup, spec 7.1)
    int    FindState(const int setupId)
@@ -66,14 +87,13 @@ private:
      }
    double SpreadPrice()
      {
-      return(SymbolInfoInteger(m_prof.Symbol(), SYMBOL_SPREAD)
-             * SymbolInfoDouble(m_prof.Symbol(), SYMBOL_TRADE_TICK_SIZE));
+      return((double)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_SPREAD) * m_prof.Point());
      }
    double BEOffsetPrice()
      {
-      return(MathMax(SpreadPrice(),
-                     m_p.beOffsetThickMult * m_cal.ZoneThickRef(0)));
-   }
+      //--- 7.4.2 rule 5: BEOffset = spread + beOffsetThickMult x ZoneThicknessRef(M5)
+      return(SpreadPrice() + m_p.beOffsetThickMult * m_cal.ZoneThickRef(0));
+     }
    //--- current closed-bar high/low (index 1 = the bar that just closed)
    void   ClosedBar(double &high, double &low)
      {
@@ -138,10 +158,18 @@ private:
          else
             rec.exitReason = reasonHint;
         }
+      rec.trailProfile = s.trailProfile;
       rec.barsHeld = HeldBars(s.fillTime > 0 ? s.fillTime : s.sentTime);
       rec.mfeR = s.mfeR;
       rec.maeR = s.maeR;
-      WriteTradeRecord(rec);
+      const string stopReason = m_mem[idx].stopMoveReason;
+      WriteTradeRecord(rec, stopReason);
+      const int profIdx = (int)s.trailProfile;
+      if(profIdx > (int)HB_TRAIL_NONE && profIdx < 4)
+        {
+         m_profCnt[profIdx]++;
+         m_profSumR[profIdx] += rec.resultR;
+        }
       if(m_log != NULL)
          m_log.Info("CLOSED setup=" + IntegerToString(s.setupId)
                     + " ticket=" + IntegerToString((long)s.ticket)
@@ -159,7 +187,7 @@ private:
      }
 
    //--- 7.6.1: trades_<symbol>.csv (created with the header)
-   void   WriteTradeRecord(const SHB_TradeRecord &rec)
+   void   WriteTradeRecord(const SHB_TradeRecord &rec, const string stopReason)
      {
       if(!m_filesOn)
          return;
@@ -179,7 +207,7 @@ private:
                   "profit", "riskMoney", "resultR", "exitReason", "barsHeld",
                   "mfeR", "maeR", "tier", "confidence", "reversalClass",
                   "locationQuality", "slippagePoints", "spreadAtSend", "latencyMs",
-                  "paper");
+                  "paper", "trailProfile", "stopMoveReason");
         }
       FileWrite(h, rec.setupId, (long)rec.ticket,
                (long)rec.sentTime, (long)rec.closeTime, rec.direction,
@@ -189,41 +217,80 @@ private:
                rec.mfeR, rec.maeR, (int)rec.tier, rec.confidence,
                (int)rec.reversalClass, (int)rec.locationQuality,
                rec.slippagePoints, rec.spreadAtSend, rec.latencyMs,
-               (rec.paper ? 1 : 0));
+               (rec.paper ? 1 : 0), ProfileName(rec.trailProfile), stopReason);
       FileClose(h);
      }
 
    //--- stop modification with the "never widen" rule (7.4.4)
-   bool   TryModify(const int idx, const double newSl)
+   bool   TryModify(const int idx, const double newSl, const string why="")
      {
       //--- local copy: MQL5 forbids references to array elements
       const SHB_TradeState s = m_mem[idx].st;
-      if(newSl <= 0.0)
+      if(newSl <= 0.0 || m_broker == NULL || m_prof == NULL)
          return(false);
-      const bool improve = (s.direction == 1) ? (newSl > s.slCurrent + _Point * 0.5)
-                                              : (newSl < s.slCurrent - _Point * 0.5 ||
-                                                 s.slCurrent <= 0.0);
+      const double point = m_prof.Point();
+      if(point <= 0.0)
+         return(false);
+      const double px = NormalizeDouble(newSl, m_prof.Digits());
+      if(px <= 0.0)
+         return(false);
+      const bool improve = (s.direction > 0) ? (px > s.slCurrent + point * 0.5)
+                                             : (px < s.slCurrent - point * 0.5 ||
+                                                s.slCurrent <= 0.0);
       if(!improve)
          return(false);
-      if(m_mem[idx].lastModBar == iTime(m_prof.Symbol(), PERIOD_M5, 1))
-         return(false);                     // once per bar
-      if(!m_broker.Modify(s.ticket, newSl, s.tp))
+      const datetime bar = iTime(m_prof.Symbol(), PERIOD_M5, 1);
+      if(bar <= 0 || m_mem[idx].lastModBar == bar)
+         return(false);                     // once per closed bar
+      //--- respect both stops and freeze levels; fail closed and retry next bar
+      const long stopsLv = m_prof.StopsLevel();
+      const long freezeLv = m_prof.FreezeLevel();
+      const long minPts = (stopsLv > freezeLv ? stopsLv : freezeLv);
+      const double minDist = (double)minPts * point;
+      const double bid = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_BID);
+      const double ask = SymbolInfoDouble(m_prof.Symbol(), SYMBOL_ASK);
+      if((s.direction > 0 && (bid <= 0.0 || px > bid - minDist)) ||
+         (s.direction < 0 && (ask <= 0.0 || px < ask + minDist)))
          return(false);
-      m_mem[idx].st.slCurrent = newSl;      // write back (assignment is legal)
-      m_mem[idx].lastModBar = iTime(m_prof.Symbol(), PERIOD_M5, 1);
+      if(!m_broker.Modify(s.ticket, px, s.tp))
+         return(false);
+      m_mem[idx].st.slCurrent = px;         // write back (assignment is legal)
+      m_mem[idx].lastModBar = bar;
+      if(why != "")
+        {
+         if(why == "BE")
+            m_mem[idx].stopMoveReason = "BE";
+         else if(StringFind(why, "floor ") == 0)
+           {
+            const string floorText = StringSubstr(why, 6);
+            const int end = StringFind(floorText, " ");
+            const string floorId = (end > 0) ? StringSubstr(floorText, 0, end) : floorText;
+            m_mem[idx].stopMoveReason = (floorId == "F1") ? "BE" : floorId;
+           }
+         else
+            m_mem[idx].stopMoveReason = why;
+        }
       if(m_log != NULL)
+        {
+         const int digits = m_prof.Digits();
          m_log.Info("MODIFY setup=" + IntegerToString(s.setupId)
-                    + " sl=" + DoubleToString(newSl,
-                                              (int)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_DIGITS)));
+                    + " sl=" + DoubleToString(px, digits));
+         if(StringFind(why, "floor ") == 0)
+            m_log.Info("STOP " + DoubleToString(px, digits) + " " + why
+                       + ", profile " + ProfileName(s.trailProfile));
+        }
       return(true);
      }
 
 public:
    CHB_TradeManager() : m_prof(NULL), m_cal(NULL), m_lib(NULL), m_log(NULL),
                         m_broker(NULL), m_rsm(NULL), m_struct(NULL), m_ledger(NULL),
-                        m_filesOn(true) {}
+                        m_trail(NULL), m_filesOn(true)
+     {
+      for(int i = 0; i < 4; i++) { m_profCnt[i] = 0; m_profSumR[i] = 0.0; }
+     }
    void Init(CHB_InstrumentProfile *prof, CHB_Calibrator *cal, CHB_ParamLibrary *lib,
-             CHB_Logger *log, CHB_IBroker *broker)
+             CHB_Logger *log, CHB_IBroker *broker, CHB_TrailManager *trail)
      {
       m_prof   = prof;
       m_cal    = cal;
@@ -231,9 +298,11 @@ public:
       m_p      = m_lib.Get(prof.Class(), PERIOD_M5);
       m_log    = log;
       m_broker = broker;
+      m_trail  = trail;
       m_clock.Init(prof, lib, log);
       ArrayResize(m_mem, 0);
       m_filesOn = true;
+      for(int i = 0; i < 4; i++) { m_profCnt[i] = 0; m_profSumR[i] = 0.0; }
      }
    void SetRSM(CHB_ReversalSM *rsm)        { m_rsm = rsm; }
    void SetStructure(CHB_StructureEngine *s){ m_struct = s; }
@@ -286,7 +355,15 @@ public:
             m.st = facts[f];
             m.st.adopted = true;
             m.st.beDone = false;
+            //--- an orphan has no saved forecast: use broker facts as the
+            //| conservative plan fallback (progressLevel is midpoint below)
+            m.st.plan.entry = m.st.entryActual;
+            m.st.plan.sl    = m.st.slCurrent;
+            m.st.plan.tp    = m.st.tp;
+            if(m.st.plan.stopDist <= 0.0 && m.st.entryActual > 0.0 && m.st.slCurrent > 0.0)
+               m.st.plan.stopDist = MathAbs(m.st.entryActual - m.st.slCurrent);
             m.lastModBar = 0;
+            PickProfileFor(m.st);          // Part 8 (8.1): adopted orphan fills late
             const int n = ArraySize(m_mem);
             ArrayResize(m_mem, n + 1);
             m_mem[n] = m;
@@ -310,10 +387,22 @@ public:
            {
             s.fillTime = facts[f].fillTime;
             s.riskMoney = (facts[f].riskMoney > 0.0) ? facts[f].riskMoney : s.riskMoney;
+            PickProfileFor(s);             // Part 8 (8.1): once at fill, then locked
            }
          m_mem[idx].st   = s;               // write the merged facts back
          m_mem[idx].seen = true;
         }
+      //--- Part 8 (8.1) safety net: a restored position whose profile was never
+      //| saved (old state files) gets picked on the first bar with live structure
+      for(int i = 0; i < ArraySize(m_mem); i++)
+         if(m_mem[i].st.kind == HB_TK_POSITION && m_mem[i].st.fillTime > 0 &&
+            m_mem[i].st.trailProfile == HB_TRAIL_NONE)
+           {
+            SHB_TradeState tmp = m_mem[i].st;   // no references to array elements
+            PickProfileFor(tmp);
+            m_mem[i].st = tmp;
+           }
+
       //--- (1) closes: a state the broker no longer knows is gone
       for(int i = ArraySize(m_mem) - 1; i >= 0; i--)
          if(!m_mem[i].seen)
@@ -407,7 +496,6 @@ public:
          if(s.kind != HB_TK_POSITION || s.fillTime == 0)
             continue;
          const double beOff = BEOffsetPrice();
-         const double medLeg = m_cal.MedLegAmp(0);
          //--- (c) time stop: no progress by duration - BE offset
          if(!s.adopted && s.plan.durationBars > 0)
            {
@@ -438,76 +526,72 @@ public:
                FinalizeClose(i, HB_XR_MAX_HOLD);
             continue;
            }
-         //--- (e) break-even: both triggers, stop to entry +/- BEOffset
-         if(!s.beDone && medLeg > 0.0)
+         //--- (e) break-even (7.4.2 rule 5 + 8.2): three triggers, stop to
+         //| entry +/- BEOffset; (a) a confirmed M5 minor swing formed after the
+         //| fill with price at least BEMinLegs x L15 beyond the entry, (b) a
+         //| closed bar beyond progressLevel, (c) profit >= beTriggerR (new)
+         if(!s.beDone)
            {
-            bool trig = false;
-            //--- trigger 1: latest closed structure step >= beMinLegs legs
-            SHB_Leg legs[];
-            const int nl = m_struct != NULL
-                           ? m_struct.GetLegs(PERIOD_M5, HB_LAYER_MINOR, legs, 8) : 0;
-            if(nl > 0 && legs[nl - 1].amplitude >= m_p.beMinLegs * medLeg)
-               trig = true;
-            //--- trigger 2: favorable excursion >= BEOffset
-            const double riskPricePerR = MathAbs(s.entryActual - s.plan.sl);
-            if(riskPricePerR > 0.0 && s.mfeR * riskPricePerR >= beOff)
-               trig = true;
+            bool   trig = false;
+            string via  = "";
+            const double l15 = m_cal.MedLegAmp(1);      // L15 = median M15 leg
+            SHB_Swing sw[];
+            const int ns = (m_struct != NULL && l15 > 0.0)
+                           ? m_struct.GetSwings(PERIOD_M5, HB_LAYER_MINOR, sw, 16, false) : 0;
+            const double beyond = m_p.beMinLegs * l15;
+            for(int k = 0; k < ns && !trig; k++)
+              {
+               if(sw[k].time <= s.fillTime)             // formed after the fill
+                  continue;
+               if(s.direction > 0 && sw[k].price >= s.entryActual + beyond)
+                  { trig = true; via = "swing-step"; }
+               else if(s.direction < 0 && sw[k].price <= s.entryActual - beyond)
+                  { trig = true; via = "swing-step"; }
+              }
+            if(!trig && s.tp > 0.0)
+              {
+               //--- 7.4.2 rule 5 trigger (b): a closed bar beyond progressLevel
+               //| (the plan's own value; midpoint fallback for adopted states)
+               double progress = s.plan.progressLevel;
+               if(progress <= 0.0)
+                  progress = 0.5 * (s.entryActual + s.tp);
+               const double close1 = iClose(m_prof.Symbol(), PERIOD_M5, 1);
+               if(close1 > 0.0 &&
+                  ((s.direction > 0 && close1 >= progress) ||
+                   (s.direction < 0 && close1 <= progress)))
+                  { trig = true; via = "progressLevel"; }
+              }
+            if(!trig && s.mfeR >= m_p.beTriggerR)
+              { trig = true; via = "profit1R"; }
             if(trig)
               {
-               const double newSl = (s.direction == 1) ? s.entryActual - beOff
-                                                       : s.entryActual + beOff;
-               if(TryModify(i, newSl))
+               const double newSl = s.entryActual + s.direction * beOff;
+               if(TryModify(i, newSl, "BE"))
                  {
                   m_mem[i].st.beDone = true;
                   if(m_log != NULL)
                      m_log.Info("BREAK_EVEN setup=" + IntegerToString(s.setupId)
                                 + " sl=" + DoubleToString(newSl,
-                                       (int)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_DIGITS)));
+                                       (int)SymbolInfoInteger(m_prof.Symbol(), SYMBOL_DIGITS))
+                                + " via=" + via);
                  }
               }
            }
-         //--- (f) structure trailing: only after break-even
-         if(s.beDone && medLeg > 0.0 && m_struct != NULL)
+         //--- (f) trailing floors (8.3): TrailManager computes the desired stop,
+         //| we apply it with the unchanged rules (forward only, min step
+         //| TrailMinStepLegs x L15, once per bar; TP is never moved)
+         if(s.beDone && m_trail != NULL)
            {
-            SHB_Swing swings[];
-            const int ns = m_struct.GetSwings(PERIOD_M5, HB_LAYER_MINOR, swings, 16, false);
-            //--- nearest opposite structure behind the price
-            double level = 0.0;
-            const double buf = m_cal.PenFallback(0) + SpreadPrice();
-            for(int k = ns - 1; k >= 0; k--)
+            const double desired = m_trail.DesiredStop(s);
+            if(desired > 0.0)
               {
-               if(s.direction == 1 && swings[k].type == HB_SWING_LOW &&
-                  swings[k].price < s.entryActual)
-                 {
-                  level = swings[k].price - buf;
-                  break;
-                 }
-               if(s.direction == -1 && swings[k].type == HB_SWING_HIGH &&
-                  swings[k].price > s.entryActual)
-                 {
-                  level = swings[k].price + buf;
-                  break;
-                 }
-              }
-            if(level > 0.0)
-              {
-               //--- forward-only (write to the element; s is a stale copy)
-               const bool better = (s.direction == 1) ? level > m_mem[i].st.trailLevel
-                                                      : (m_mem[i].st.trailLevel == 0.0 ||
-                                                         level < m_mem[i].st.trailLevel);
-               if(better)
-                  m_mem[i].st.trailLevel = level;
-               //--- minimum step 0.10 legs beyond the current stop
-               const double step = m_p.trailMinStepLegs * medLeg;
+               const double l15 = m_cal.MedLegAmp(1);
+               const double step = m_p.trailMinStepLegs * l15;
                const double curSl = m_mem[i].st.slCurrent;
-               if(m_mem[i].st.trailLevel > 0.0)
-                 {
-                  const bool farEnough = (s.direction == 1)
-                                         ? m_mem[i].st.trailLevel >= curSl + step
-                                         : m_mem[i].st.trailLevel <= curSl - step;
-                  if(farEnough)
-                     TryModify(i, m_mem[i].st.trailLevel);
-                 }
+               const bool farEnough = (s.direction > 0) ? desired >= curSl + step
+                                                        : desired <= curSl - step;
+               if(farEnough && TryModify(i, desired, m_trail.Describe(s)))
+                  m_mem[i].st.trailLevel = desired;     // status mirror
               }
            }
         }
@@ -548,10 +632,34 @@ public:
                        DoubleToString(s.plan.sl, 10) + "\t" +
                        DoubleToString(s.plan.cancelLevel, 10) + "\t" +
                        IntegerToString((int)s.plan.entryType) + "\t" +
-                       DoubleToString(s.plan.confidence, 8);
+                       DoubleToString(s.plan.confidence, 8) + "\t" +
+                       IntegerToString((int)s.trailProfile) + "\t" +
+                       (m_mem[i].stopMoveReason == "" ? "-" : m_mem[i].stopMoveReason) + "\t" +
+                       DoubleToString(s.plan.progressLevel, 10);
          FileWriteString(file_h, line + "\n");
         }
      }
+   string ProfileSummary() const
+     {
+      bool any = false;
+      string out = "TRAIL PROFILE SUMMARY: ";
+      for(int i = (int)HB_TRAIL_PATIENT; i <= (int)HB_TRAIL_NOTRAIL; i++)
+        {
+         if(m_profCnt[i] <= 0)
+            continue;
+         if(any)
+            out += "; ";
+         const double avg = m_profSumR[i] / m_profCnt[i];
+         out += ProfileName((ENUM_HB_TRAIL_PROFILE)i) + " "
+                + IntegerToString(m_profCnt[i]) + " trades avg R "
+                + (avg >= 0.0 ? "+" : "") + DoubleToString(avg, 2);
+         any = true;
+        }
+      if(!any)
+         out += "no closed trades";
+      return(out);
+     }
+
    bool LoadState(const int file_h)
      {
       if(file_h == INVALID_HANDLE)
@@ -598,7 +706,15 @@ public:
             s.plan.cancelLevel = StringToDouble(parts[21]);
             s.plan.entryType   = (ENUM_HB_ENTRY_TYPE)(int)StringToInteger(parts[22]);
             s.plan.confidence  = StringToDouble(parts[23]);
+            s.plan.tp          = s.tp;
+            s.plan.stopDist    = MathAbs(s.plan.entry - s.plan.sl);
            }
+         if(ArraySize(parts) > 24)
+            s.trailProfile = (ENUM_HB_TRAIL_PROFILE)(int)StringToInteger(parts[24]);
+         if(ArraySize(parts) > 25 && parts[25] != "-")
+            m.stopMoveReason = parts[25];
+         if(ArraySize(parts) > 26)
+            s.plan.progressLevel = StringToDouble(parts[26]);
          m.st = s;
          const int n = ArraySize(m_mem);
          ArrayResize(m_mem, n + 1);

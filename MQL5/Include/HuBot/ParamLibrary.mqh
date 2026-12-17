@@ -385,6 +385,27 @@ private:
       p.ladderProbationMult     = 0.50;
       p.ladderProbationAdd      = 8;
       p.riskMultFloor           = 0.25;
+      //--- PART 8 (8.5): trail profiles, break-even and the stop floors -
+      p.chopThreshold           = 0.40;
+      p.beTriggerR              = 1.0;
+      p.leashActivateA          = 1.0;
+      p.leashDepthA             = 0.75;
+      p.leashActivateB          = 0.75;
+      p.leashDepthB             = 0.50;
+      p.stairLockA1             = 2.0;
+      p.stairKeepA1             = 1.0;
+      p.stairLockA2             = 3.0;
+      p.stairKeepA2             = 1.5;
+      p.stairLockB1             = 1.5;
+      p.stairKeepB1             = 0.5;
+      p.stairLockB2             = 2.0;
+      p.stairKeepB2             = 1.0;
+      p.stairLockB3             = 3.0;
+      p.stairKeepB3             = 1.5;
+      p.nearTargetShare1        = 0.70;
+      p.nearTargetKeep1         = 0.60;
+      p.nearTargetShare2        = 0.85;
+      p.nearTargetKeep2         = 0.75;
       switch(cls)
         {
          case HB_CLASS_FOREX_MAJOR:
