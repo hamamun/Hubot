@@ -994,7 +994,6 @@ string HB_ForecastReasonName(const ENUM_HB_FORECAST_REASON r)
    switch(r)
      {
       case HB_FR_OK:                    return("OK");
-      case HB_FR_INVALID_SETUP:         return("INVALID_SETUP");
       case HB_FR_STOP_TOO_WIDE:         return("STOP_TOO_WIDE");
       case HB_FR_STOP_TOO_TIGHT:        return("STOP_TOO_TIGHT");
       case HB_FR_SPREAD_HIGH:           return("SPREAD_HIGH");

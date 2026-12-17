@@ -65,7 +65,7 @@ private:
       return(dur > 0.0 ? l15 / dur : 0.0);
      }
    //--- nearest-rank quantile of a copy of vals -----------------------
-   double Quantile(const double &vals, const int n, const double q) const
+   double Quantile(const double &vals[], const int n, const double q) const
      {
       if(n <= 0)
          return(0.0);
@@ -153,7 +153,7 @@ private:
       FileWriteString(h, "analog.count=" + IntegerToString(n) + "\n");
       for(int i = n - 1; i >= 0; i--)           // oldest first (ring-safe)
         {
-         const SHB_AnalogSample &s = m_ring[SlotOf(i)];
+         const SHB_AnalogSample s = m_ring[SlotOf(i)];   // copy: no element refs
          string line = IntegerToString((long)s.confirmTime) + ","
                        + IntegerToString(s.direction) + ","
                        + IntegerToString((int)s.reversalClass) + ","
@@ -263,7 +263,7 @@ public:
       const int n = Stored();
       for(int i = 0; i < n; i++)
         {
-         const SHB_AnalogSample &e = m_ring[SlotOf(i)];
+         const SHB_AnalogSample e = m_ring[SlotOf(i)];   // copy: no element refs
          if(e.confirmTime == setup.confirmTime && e.direction == setup.direction)
             return;
         }
@@ -311,23 +311,25 @@ public:
       const int n = Stored();
       for(int i = 0; i < n; i++)
         {
-         SHB_AnalogSample &s = m_ring[SlotOf(i)];
-         if(!s.pending || s.confirmTime == 0)
+         const int slot = SlotOf(i);
+         if(!m_ring[slot].pending || m_ring[slot].confirmTime == 0)
             continue;
-         if(t <= s.confirmTime)
+         if(t <= m_ring[slot].confirmTime)
             continue;                          // window starts on the next bar
-         const long bars = (long)((t - s.confirmTime) / m_tfSec);
+         const long bars = (long)((t - m_ring[slot].confirmTime) / m_tfSec);
          const int idx = (int)bars - 1;        // 0 = first bar after confirm
          if(idx < 0)
             continue;
          if(idx >= m_p.analogWindowBars)
            {
-            s.pending = false;                 // window closed without this bar
+            m_ring[slot].pending = false;      // window closed without this bar
             continue;
            }
+         SHB_AnalogSample s = m_ring[slot];    // local copy (no element refs)
          MeasureBar(s, idx, r[0].high, r[0].low, l15);
          if(idx >= m_p.analogWindowBars - 1)
             s.pending = false;                 // last window bar processed
+         m_ring[slot] = s;                     // write back
         }
      }
 
@@ -389,7 +391,7 @@ public:
       ArrayResize(durReach, total);
       for(int i = 0; i < total; i++)
         {
-         const SHB_AnalogSample &s = m_ring[SlotOf(i)];
+         const SHB_AnalogSample s = m_ring[SlotOf(i)];   // copy: no element refs
          if(!Matches(s, setup, level))
             continue;
          mfe[n] = s.mfeLegs;
