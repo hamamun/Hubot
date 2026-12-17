@@ -63,7 +63,7 @@ private:
             m_log.Error("halt flag written: " + name + " (remove it manually to re-enable)");
         }
      }
-   bool   HaltFileExists()
+   bool   HaltFileExists() const
      {
       return(FileIsExist(m_haltName, FILE_COMMON));
      }
@@ -286,6 +286,30 @@ public:
    void GetAccountCaution(SHB_Caution &caution)
      {
       caution = m_caut;
+     }
+
+   //--- Part 9: read-only status for the dashboard (never runs a risk check).
+   bool DashboardPaused() const
+     {
+      if(m_disableRisk)
+         return(false);                    // the configured bypass ignores risk locks
+      if(m_haltActive || m_emergencyLatched || HaltFileExists())
+         return(true);
+      const double eq = (m_broker != NULL) ? m_broker.Equity()
+                                           : AccountInfoDouble(ACCOUNT_EQUITY);
+      if(m_lastDay > 0 && m_dayStartEquity > 0.0)
+        {
+         MqlDateTime dt;
+         TimeToStruct(TimeCurrent(), dt);
+         const datetime today = TimeCurrent() - dt.hour * 3600 - dt.min * 60 - dt.sec;
+         if(m_lastDay == today
+            && 100.0 * (m_dayStartEquity - eq) / m_dayStartEquity >= m_p.lockDailyPct)
+            return(true);
+        }
+      if(m_peakEquity > 0.0
+         && 100.0 * (m_peakEquity - eq) / m_peakEquity >= m_p.lockDrawdownPct)
+         return(true);
+      return(false);
      }
 
    //--- 7.2.1 / 7.9: the pre-flight gate, in order; false = no order

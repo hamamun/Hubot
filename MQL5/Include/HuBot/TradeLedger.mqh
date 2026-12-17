@@ -100,6 +100,7 @@ public:
             continue;
          //--- exit deal: build the record from the paired entry
          const long posId  = HistoryDealGetInteger(ticket, DEAL_POSITION_ID);
+         const long dealType = HistoryDealGetInteger(ticket, DEAL_TYPE);
          const double prf  = HistoryDealGetDouble(ticket, DEAL_PROFIT)
                              + HistoryDealGetDouble(ticket, DEAL_SWAP)
                              + HistoryDealGetDouble(ticket, DEAL_COMMISSION);
@@ -107,7 +108,11 @@ public:
          if(GlobalVariableCheck("HB_R_" + IntegerToString(posId)))
             risk = GlobalVariableGet("HB_R_" + IntegerToString(posId));
          SHB_TradeRecord rec;
+         ZeroMemory(rec);
          rec.ticket         = (ulong)posId;
+         // Exit deal side is opposite the original hedging position side.
+         rec.direction      = (dealType == DEAL_TYPE_SELL ? 1
+                               : dealType == DEAL_TYPE_BUY ? -1 : 0);
          rec.closeTime      = (datetime)HistoryDealGetInteger(ticket, DEAL_TIME);
          rec.closePrice     = HistoryDealGetDouble(ticket, DEAL_PRICE);
          rec.profit         = prf;

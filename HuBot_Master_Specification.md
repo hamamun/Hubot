@@ -1,6 +1,6 @@
 # HuBot (Human-like Bot): Master Specification
 
-**Version 0.20 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN | Build: Part 1 BUILT (0.18), Part 2 BUILT (0.19), Part 3 BUILT (0.20), Parts 4-10 not built**
+**Version 0.20 | Covers: Part 1 (Technology and Architecture), Part 2 (Multi-Timeframe Map), Part 3 (Candle Language), Part 4 (Reversal Engine), Part 5 (Indicator Layer), Part 6 (Forecast Engine), Part 7 (Execution, Risk and Trade Management), Part 8 (Trail Stop and Profit Capture) and the Part 9 dashboard design (section K2) | Status: decisions locked unless marked OPEN | Build: Parts 1-3 BUILT (0.18-0.20); Parts 4-8 implemented in source (Part 8 runtime acceptance remains open); Part 9 source implemented, MT5 compile and K2-T1..T8 acceptance pending; Part 10 not built**
 
 > This document is built gradually. Each new Part is appended in the same format. Always give the AI builder the **whole document** and tell it which Part to build.
 
@@ -407,7 +407,7 @@ struct SHB_Forecast
 
 ## K2. Dashboard panel (D22, Part 9): design FINALIZED with the user
 
-**Status:** design approved by the user (change log 0.16, decisions D91-D94). The panel is **built in Part 9** (`MQL5/Include/HuBot/Dashboard.mqh`, `CHB_Dashboard`). It is **read-only**: it displays state and never changes any trading logic, order or risk decision.
+**Status:** design approved by the user (change log 0.16, decisions D91-D94). The panel is **implemented in Part 9 source** (`MQL5/Include/HuBot/Dashboard.mqh`, `CHB_Dashboard`); MT5 compilation and K2-T1..T8 runtime acceptance remain pending. It is **read-only**: it displays state and never changes any trading logic, order or risk decision.
 
 ### K2.1 Placement and rendering rules
 
@@ -3385,10 +3385,10 @@ The Part 7 Example A trade (BUY 0.32 lots at 1.08650, `S0 = 0.00218`, TP 1.08913
 | 6 | Forecast engine, analog statistics, structure-based SL/TP/duration | **Defined (see PART 6)** |
 | 7 | Execution, risk manager (hard locks and account caution ladder per Part 4 section 4.7), trade management | **Defined (see PART 7)** |
 | 8 | **Trail stop / profit capture**: advanced trailing and profit-capture rules for open trades (extends the Part 7 management, D76; the basic structure trailing already exists in section 7.4.2) | **Defined (see PART 8)** |
-| 9 | **Dashboard panel** (design finalized with the user, section K2; built with the EA) | **Defined (see K2)** |
+| 9 | **Dashboard panel** (design finalized with the user, section K2; source implemented) | **Defined; source implemented; MT5 compile and K2 acceptance pending** |
 | 10 | Testing, walk-forward, full-set ablation, demo, small live (final validation before live) | **Pending (last)** |
 
-**Phase status (0.18): the specification is complete - Parts 1 to 9 are all defined (Part 9 as the finalized dashboard design in K2), and Part 10 is the only Part not yet written. Build phase under way: Part 1 (foundation - Config, Logger, InstrumentProfile, ParamLibrary, DataManager, Calibrator, the seven confirmation classes, StateStore, Controller and HuBot.mq5) is BUILT in `MQL5/` (0.18); next: Parts 2-9 one part at a time, each compiled by the user before the next part starts, then Part 10 - testing, walk-forward, full-set ablation, demo, small live - as the final gate before live trading.**
+**Phase status (0.20): the specification is complete through Part 9; Part 10 remains pending. Parts 1-3 have user-reported/recorded compile verification; Parts 4-8 are implemented, with Part 8 runtime acceptance still open. Part 9 dashboard source is implemented in `MQL5/`, but requires an MT5 compile and K2-T1..T8 acceptance. Dashboard changes are display-only and do not alter trading, forecasts, or risk decisions.**
 
 ---
 

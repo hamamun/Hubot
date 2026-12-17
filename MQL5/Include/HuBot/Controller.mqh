@@ -25,6 +25,7 @@
 #include <HuBot\OrderExecutor.mqh>
 #include <HuBot\VirtualBroker.mqh>
 #include <HuBot\TrailManager.mqh>
+#include <HuBot\Dashboard.mqh>
 
 //+------------------------------------------------------------------+
 //| CHB_Controller                                                    |
@@ -57,6 +58,10 @@ private:
    CHB_IBroker            *m_broker;    // active broker (exec or virt)
    CHB_TrailManager        m_trail;      // Part 8 (8.4): computes stop floors only
    CHB_TradeManager        m_tm;        // Part 7 + Part 8 trade management
+   CHB_Dashboard           m_dashboard; // Part 9 (K2): read-only display
+   bool                    m_dashboardReady;
+   SHB_Forecast            m_lastDashboardForecast;
+   bool                    m_hasDashboardForecast;
    bool                    m_warmed;   // D30 warm-up finished
 
    //--- run state
@@ -182,6 +187,10 @@ private:
    //+---------------------------------------------------------------+
    void DecisionCycle()
      {
+      // The display snapshot is refreshed only by normal decision output;
+      // clearing it cannot affect the forecast or any trading decision.
+      m_hasDashboardForecast = false;
+      ZeroMemory(m_lastDashboardForecast);
       datetime tClosed = iTime(m_prof.Symbol(), PERIOD_M5, 1);
       m_log.Info("New M5 bar closed " + TimeToString(tClosed, TIME_DATE | TIME_SECONDS));
 
@@ -240,6 +249,8 @@ private:
       SubmitIfNoTrade();
       //--- step 9  : decision log / CSV (Part 4, section 4.15)
       DrainDecisions();
+      if(m_dashboardReady)
+         m_dashboard.Refresh(m_lastDashboardForecast, m_hasDashboardForecast, true);
      }
 
    //+---------------------------------------------------------------+
@@ -267,8 +278,18 @@ private:
             m_planAudit.RecordPlan(s, f, why);
          m_log.Info("FORECAST REJECTED setup=" + IntegerToString(s.id)
                     + " reason=" + HB_ForecastReasonName(why));
+         if(m_dashboardReady)
+            m_dashboard.SetForecastEvent(TimeCurrent(),
+                                         (s.direction > 0 ? "BUY" : "SELL")
+                                         + " skipped: " + HB_ForecastReasonName(why));
          return;
         }
+      m_lastDashboardForecast = f;
+      m_hasDashboardForecast = true;
+      if(m_dashboardReady)
+         m_dashboard.SetForecastEvent(TimeCurrent(),
+                                      (f.direction > 0 ? "BUY" : "SELL")
+                                      + " forecast ready");
       m_planAudit.RecordPlan(s, f, HB_FR_OK);
       m_log.Info("FORECAST " + m_forecast.Explain(f));
       //--- 7.2.1 pre-flight: any lock or policy check refuses the order
@@ -278,6 +299,12 @@ private:
          m_log.Warn("ORDER REJECTED setup=" + IntegerToString(s.id)
                     + " check=" + reason);
          DealEvent("REJECTED", 0, 0.0, reason);
+         if(m_dashboardReady)
+           {
+            const string side = (f.direction > 0 ? "BUY" : "SELL");
+            m_dashboard.SetForecastEvent(TimeCurrent(), side + " skipped: " + reason);
+            m_dashboard.SetTradingEvent(TimeCurrent(), side + " skipped: " + reason);
+           }
          return;
         }
       //--- submit through the active broker (7.2); market orders carry
@@ -294,6 +321,12 @@ private:
         {
          m_log.Error("ORDER FAILED setup=" + IntegerToString(s.id));
          DealEvent("REJECTED", 0, 0.0, "send failed");
+         if(m_dashboardReady)
+           {
+            const string side = (f.direction > 0 ? "BUY" : "SELL");
+            m_dashboard.SetForecastEvent(TimeCurrent(), side + " send failed");
+            m_dashboard.SetTradingEvent(TimeCurrent(), side + " send failed");
+           }
          return;
         }
       //--- hand the plan to the manager and mark the setup ACTIVE
@@ -308,6 +341,15 @@ private:
       DealEvent("SENT", ticket, 0.0,
                 (f.entryType == HB_ENTRY_MARKET ? "MARKET" : "LIMIT")
                 + " lots=" + DoubleToString(f.lots, 2));
+      if(m_dashboardReady)
+        {
+         const string side = (f.direction > 0 ? "BUY" : "SELL");
+         const string orderType = (f.entryType == HB_ENTRY_MARKET ? "market" : "limit");
+         const string price = DoubleToString(f.entry,
+                                             (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS));
+         m_dashboard.SetForecastEvent(TimeCurrent(), side + " " + orderType + " submitted");
+         m_dashboard.SetTradingEvent(TimeCurrent(), side + " " + orderType + " sent @ " + price);
+        }
       m_log.Info("ORDER SENT setup=" + IntegerToString(s.id)
                  + " ticket=" + IntegerToString((long)ticket)
                  + " " + (f.entryType == HB_ENTRY_MARKET ? "MARKET" : "LIMIT")
@@ -365,6 +407,9 @@ public:
       m_lastStateSave = 0;
       m_lastHistoryLog = 0;
       m_lastCalibAttempt = 0;
+      m_dashboardReady = false;
+      ZeroMemory(m_lastDashboardForecast);
+      m_hasDashboardForecast = false;
       m_warmed           = false;
       m_broker           = NULL;
      }
@@ -629,6 +674,16 @@ public:
       if(m_historyReady)
          SaveState();   // keep the on-disk snapshot fresh so re-attach restores (test 12)
 
+      //--- Part 9: display-only module; a drawing failure never gates trading.
+      m_dashboardReady = m_dashboard.Init(&m_prof, &m_lib, &m_cal, &m_struct,
+                                          &m_conf, &m_log, &m_tm,
+                                          &m_risk, m_broker, &m_ledger,
+                                          m_allowTrading, m_disableRisk);
+      if(m_dashboardReady)
+         m_dashboard.Refresh(m_lastDashboardForecast, m_hasDashboardForecast, true);
+      else
+         m_log.Warn("Dashboard initialization failed; trading logic is unchanged");
+
       //--- done (the 1-second timer is set by HuBot.mq5 OnInit)
       m_log.Info("INIT complete - decision cycle starts on the next M5 close "
                  "(locked=" + (m_locked ? "yes" : "no")
@@ -686,6 +741,8 @@ public:
         }
       //--- Part 7 adds here: daily-loss check, emergency drawdown,
       //|  position expiry, spread-spike guard
+      if(m_dashboardReady)
+         m_dashboard.Refresh(m_lastDashboardForecast, m_hasDashboardForecast, false);
      }
 
    //--- OnTester: the criterion formula is built in Part 10 (J row);
@@ -752,34 +809,71 @@ public:
       //|  stores HB_R_<positionId>; this side writes the deals CSV
       if(m_broker == NULL)
          return;
+      bool dashboardEvent = false;
       if(trans.type == TRADE_TRANSACTION_DEAL_ADD)
         {
+         // OrderExecutor assigns exactly HB_MAGIC_BASE to real requests/deals;
+         // Controller::m_magic is the per-symbol persistence/lock key.
          const long magic = HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
          if(magic != HB_MAGIC_BASE)
             return;
          const long entry = HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
+         const long dealType = HistoryDealGetInteger(trans.deal, DEAL_TYPE);
          const string ev = (entry == DEAL_ENTRY_OUT || entry == DEAL_ENTRY_OUT_BY)
                            ? "DEAL_OUT" : "DEAL_IN";
          DealEvent(ev, (ulong)HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID),
                   HistoryDealGetDouble(trans.deal, DEAL_PROFIT),
                   HistoryDealGetString(trans.deal, DEAL_COMMENT));
+         if(m_dashboardReady && (dealType == DEAL_TYPE_BUY || dealType == DEAL_TYPE_SELL))
+           {
+            int direction = (dealType == DEAL_TYPE_BUY ? 1 : -1);
+            const bool closing = (entry == DEAL_ENTRY_OUT || entry == DEAL_ENTRY_OUT_BY);
+            if(closing)
+               direction = -direction;
+            const string side = (direction > 0 ? "BUY" : "SELL");
+            const string action = (closing ? " closed @ " : " filled @ ");
+            const double price = HistoryDealGetDouble(trans.deal, DEAL_PRICE);
+            const datetime when = (datetime)HistoryDealGetInteger(trans.deal, DEAL_TIME);
+            m_dashboard.SetTradingEvent(when, side + action
+                                        + DoubleToString(price, m_prof.Digits()));
+            dashboardEvent = true;
+           }
         }
       if(trans.type == TRADE_TRANSACTION_REQUEST &&
          result.retcode != TRADE_RETCODE_DONE &&
          result.retcode != TRADE_RETCODE_DONE_PARTIAL &&
          result.retcode != TRADE_RETCODE_PLACED &&
-         result.retcode != TRADE_RETCODE_NO_CHANGES)
+         result.retcode != TRADE_RETCODE_NO_CHANGES &&
+         request.magic == (ulong)HB_MAGIC_BASE &&
+         request.symbol == m_prof.Symbol())
+        {
          DealEvent("REJECTED", request.order, 0.0,
                    "retcode=" + IntegerToString((int)result.retcode));
+         if(m_dashboardReady)
+           {
+            const string side = (request.type == ORDER_TYPE_BUY
+                                 || request.type == ORDER_TYPE_BUY_LIMIT
+                                 || request.type == ORDER_TYPE_BUY_STOP
+                                 || request.type == ORDER_TYPE_BUY_STOP_LIMIT)
+                                ? "BUY" : "SELL";
+            m_dashboard.SetTradingEvent(TimeCurrent(), side + " rejected (retcode "
+                                        + IntegerToString((int)result.retcode) + ")");
+            dashboardEvent = true;
+           }
+        }
       //--- the real broker records the same events on its side
       m_exec.OnTradeTransaction(trans, request, result);
       m_risk.OnTradeTransaction(trans, request, result);
+      if(dashboardEvent && m_dashboardReady)
+         m_dashboard.Refresh(m_lastDashboardForecast, m_hasDashboardForecast, true);
      }
 
    //--- OnDeinit: persist, release, close ----------------------------
    void OnDeinit(const int reason)
      {
       SaveState();
+      m_dashboard.Shutdown();
+      m_dashboardReady = false;
       m_planAudit.Report("end");  // Part 6 (6.13) final calibration snapshot
       m_struct.WriteZonesCsv();   // final zones snapshot (2.12)
       m_candles.WriteCandlesCsv(); // flush any queued candle rows (3.11)
