@@ -166,7 +166,7 @@ private:
    //--- 4.3.6 clutter: other qualified zones near the anchor midpoint
    int Clutter(const int anchorId, const double mid)
      {
-      SHB_Zone all[64];
+      SHB_Zone all[HB_MAX_ZONES_TOTAL];
       int n = m_struct.GetZones(-DBL_MAX, DBL_MAX, 0.0, all);
       double range = m_ptf[1].clutterRangeLegs * m_cal.MedLegAmp(Tfi(PERIOD_M15));
       int cnt = 0;
@@ -402,7 +402,7 @@ public:
    void Scan(const datetime now, const int barShift = 1)
      {
       m_evtN = 0;
-      SHB_Zone zones[64];
+      SHB_Zone zones[HB_MAX_ZONES_TOTAL];
       int nz = m_struct.GetZones(-DBL_MAX, DBL_MAX, 0.0, zones);
 
       //--- 1) zone anchors, both directions
