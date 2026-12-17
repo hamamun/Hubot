@@ -22,6 +22,8 @@
 #include <HuBot\AnalogStats.mqh>
 #include <HuBot\ForecastEngine.mqh>
 #include <HuBot\Forecast\PlanAudit.mqh>
+#include <HuBot\OrderExecutor.mqh>
+#include <HuBot\VirtualBroker.mqh>
 
 //+------------------------------------------------------------------+
 //| CHB_Controller                                                    |
@@ -46,8 +48,13 @@ private:
    CHB_AnalogStats         m_analogs;      // Part 6 (6.2)
    CHB_ForecastEngine      m_forecast;     // Part 6 (6.1)
    CHB_PlanAudit           m_planAudit;    // Part 6 (6.13)
-   CHB_RiskManager         m_risk;      // Part 4 4.7.4 (stub until Part 7)
+   CHB_TradeLedger         m_ledger;    // Part 7 (7.3.3)
+   CHB_RiskManager         m_risk;      // Part 7 (7.3/7.9)
    CHB_ReversalSM          m_reversal;  // Part 4 4.12
+   CHB_OrderExecutor       m_exec;      // Part 7 (7.2): the only CTrade user
+   CHB_VirtualBroker       m_virt;      // Part 7 (7.1.3): paper broker
+   CHB_IBroker            *m_broker;    // active broker (exec or virt)
+   CHB_TradeManager        m_tm;        // Part 7 (7.4/7.5)
    bool                    m_warmed;   // D30 warm-up finished
 
    //--- run state
@@ -109,7 +116,8 @@ private:
 
    void SaveState()
      {
-      m_state.Save(&m_cal, &m_struct, &m_reversal, &m_analogs);
+      m_state.Save(&m_cal, &m_struct, &m_reversal, &m_analogs,
+                   &m_tm, &m_risk, &m_ledger, &m_virt);
       m_analogs.SaveFile();                    // 6.2.2: analogs_<symbol>.dat
       m_lastStateSave = TimeCurrent();
      }
@@ -217,42 +225,111 @@ private:
       //--- step 4  : reversal engine (Part 4): anchors, candidates, gates
       m_reversal.OnNewBar(PERIOD_M5);
       //--- step 5  : confirmation aggregation + score -> Part 5
-      //--- step 6  : Part 6 - analog windows advance, then one plan for
-      //|  the best CONFIRMED setup (6.1); rejects are coded, never orders
+      //--- step 6  : Part 6 - analog windows advance (6.1)
       m_analogs.OnNewBar(PERIOD_M5);
-      BuildForecast();
-      //--- step 7  : forecast and expectation value   -> Part 7
-      //--- step 8  : risk and order management        -> Part 7
+      //--- Part 7 (7.8): advance the broker on the closed bar first (the
+      //|  paper broker fills and exits here; the real broker is a no-op),
+      //|  then risk bookkeeping, trade management and the one-trade-at-
+      //|  a-time entry flow (never intrabar, closed bars only)
+      if(m_broker != NULL)
+         m_broker.OnNewBar();
+      m_risk.OnBar();
+      m_tm.OnNewBar();
+      SubmitIfNoTrade();
       //--- step 9  : decision log / CSV (Part 4, section 4.15)
       DrainDecisions();
      }
 
    //+---------------------------------------------------------------+
-   //| Part 6 (6.1/6.15): one plan per closed M5 bar for the best     |
-   //|  CONFIRMED setup; a rejection keeps the setup CONFIRMED and is |
-   //|  logged with its coded reason (the plan is asked again next    |
-   //|  bar). Never sends or modifies an order.                       |
+   //| Part 7 (7.8 step 4): with no live trade, take the best         |
+   //|  CONFIRMED setup, ask Part 6 to Build it, run the 7.2.1        |
+   //|  pre-flight and submit through the active broker. A coded      |
+   //|  rejection keeps the setup CONFIRMED and is asked again next   |
+   //|  bar (6.1).                                                    |
    //+---------------------------------------------------------------+
-   void BuildForecast()
+   void SubmitIfNoTrade()
      {
+      //--- one trade at a time (7.1): nothing new while anything lives
+      SHB_TradeState live[];
+      if(m_broker != NULL && m_broker.Trades(live) > 0)
+         return;
       SHB_Setup s;
       if(!m_reversal.GetBestConfirmed(s))
          return;                              // nothing confirmed: no plan
       SHB_Forecast f;
       ENUM_HB_FORECAST_REASON why = HB_FR_OK;
-      if(m_forecast.Build(s, f, why))
-        {
-         m_planAudit.RecordPlan(s, f, HB_FR_OK);
-         m_log.Info("FORECAST " + m_forecast.Explain(f));
-        }
-      else
+      if(!m_forecast.Build(s, f, why))
         {
          //--- post-TP rejections still carry valid geometry (6.13)
          if(f.tp > 0.0)
             m_planAudit.RecordPlan(s, f, why);
          m_log.Info("FORECAST REJECTED setup=" + IntegerToString(s.id)
                     + " reason=" + HB_ForecastReasonName(why));
+         return;
         }
+      m_planAudit.RecordPlan(s, f, HB_FR_OK);
+      m_log.Info("FORECAST " + m_forecast.Explain(f));
+      //--- 7.2.1 pre-flight: any lock or policy check refuses the order
+      string reason = "";
+      if(!m_risk.CheckNewOrder(f, reason))
+        {
+         m_log.Warn("ORDER REJECTED setup=" + IntegerToString(s.id)
+                    + " check=" + reason);
+         DealEvent("REJECTED", 0, 0.0, reason);
+         return;
+        }
+      //--- submit through the active broker (7.2); market orders carry
+      //|  price 0, limit orders the plan's entry price
+      const string comment = "HB:" + IntegerToString(s.id);
+      const bool isBuy = (f.direction == 1);
+      const double px = (f.entryType == HB_ENTRY_MARKET) ? 0.0 : f.entry;
+      bool ok = false;
+      if(isBuy)
+         ok = m_broker.Buy(comment, f.lots, px, f.sl, f.tp, 0.0);
+      else
+         ok = m_broker.Sell(comment, f.lots, px, f.sl, f.tp, 0.0);
+      if(!ok)
+        {
+         m_log.Error("ORDER FAILED setup=" + IntegerToString(s.id));
+         DealEvent("REJECTED", 0, 0.0, "send failed");
+         return;
+        }
+      //--- hand the plan to the manager and mark the setup ACTIVE
+      m_tm.Register(f, f.lots);
+      ulong ticket = 0;
+      SHB_TradeState now[];
+      const int nn = m_broker.Trades(now);
+      for(int i = 0; i < nn; i++)
+         if(now[i].setupId == s.id)
+            ticket = now[i].ticket;
+      m_reversal.MarkActive(s.id, ticket);
+      DealEvent("SENT", ticket, 0.0,
+                (f.entryType == HB_ENTRY_MARKET ? "MARKET" : "LIMIT")
+                + " lots=" + DoubleToString(f.lots, 2));
+      m_log.Info("ORDER SENT setup=" + IntegerToString(s.id)
+                 + " ticket=" + IntegerToString((long)ticket)
+                 + " " + (f.entryType == HB_ENTRY_MARKET ? "MARKET" : "LIMIT")
+                 + " dir=" + (isBuy ? "BUY" : "SELL")
+                 + " lots=" + DoubleToString(f.lots, 2)
+                 + " entry=" + DoubleToString(f.entry, (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS))
+                 + " sl=" + DoubleToString(f.sl, (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS))
+                 + " tp=" + DoubleToString(f.tp, (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS)));
+     }
+
+   //+---------------------------------------------------------------+
+   //| 7.6.2: deals_<symbol>.csv - execution events and deal money    |
+   //+---------------------------------------------------------------+
+   void DealEvent(const string ev, const ulong ticket, const double money, const string detail)
+     {
+      const string name = "deals_" + m_prof.Symbol() + ".csv";
+      const bool exists = FileIsExist(name, FILE_COMMON);
+      int h = FileOpen(name, FILE_CSV | FILE_WRITE | FILE_ANSI | FILE_COMMON, ',');
+      if(h == INVALID_HANDLE)
+         return;
+      if(!exists)
+         FileWrite(h, "time", "event", "ticket", "money", "detail");
+      FileWrite(h, (long)TimeCurrent(), ev, (long)ticket, money, detail);
+      FileClose(h);
      }
 
    //+---------------------------------------------------------------+
@@ -287,6 +364,7 @@ public:
       m_lastHistoryLog = 0;
       m_lastCalibAttempt = 0;
       m_warmed           = false;
+      m_broker           = NULL;
      }
 
    //+---------------------------------------------------------------+
@@ -434,8 +512,10 @@ public:
          return(false);
         }
 
-      //--- 8b. Part 4: account caution (4.7.4 stub) + reversal engine (4.12)
-      if(!m_risk.Init(m_disableRisk, &m_log))
+      //--- 8b. Part 7 (7.9): ledger + risk manager (locks, halt, ladder)
+      m_ledger.Init(&m_prof, &m_lib, &m_log);
+      m_ledger.SetPaperMode(!m_allowTrading);
+      if(!m_risk.Init(&m_prof, &m_lib, &m_ledger, &m_log))
         {
          m_log.Error("Risk manager initialization failed");
          m_conf.Deinit();
@@ -444,6 +524,8 @@ public:
          m_log.Close();
          return(false);
         }
+      m_risk.SetPaper(!m_allowTrading);
+      m_risk.SetDisableRisk(m_disableRisk);
       //--- 8c. Part 6: analog statistics (loads analogs_<symbol>.dat so
       //|  the D48 replay below de-duplicates against a restart)
       if(!m_analogs.Init(&m_data, &m_prof, &m_lib, &m_cal, &m_log))
@@ -491,6 +573,23 @@ public:
          m_reversal.SetLiveStart(TimeCurrent());
         }
 
+      //--- 8d. Part 7 (7.1/7.9): brokers and the trade manager
+      m_exec.Init(&m_data, &m_prof, &m_cal, &m_lib, &m_log, &m_risk);
+      m_virt.Init(&m_prof, &m_lib, &m_log);
+      m_virt.SetLedger(&m_ledger);
+      //--- the active broker follows the input (7.1: paper is the default)
+      if(m_allowTrading)
+         m_broker = &m_exec;               // implicit upcast to CHB_IBroker*
+      else
+         m_broker = &m_virt;
+      m_tm.Init(&m_prof, &m_cal, &m_lib, &m_log, m_broker);
+      m_tm.SetRSM(&m_reversal);
+      m_tm.SetStructure(&m_struct);
+      m_tm.SetLedger(&m_ledger);
+      m_risk.SetBroker(m_broker);
+      if(!m_allowTrading)
+         m_log.Info("PAPER TRADING (no orders are sent)");
+
       //--- 9. instance lock with heartbeat (J.2)
       if(!AcquireLock())
         {
@@ -504,8 +603,26 @@ public:
       //--- 10. restore state (M); tester skips inside StateStore
       m_state.Init(_Symbol, m_magic, &m_log);
       bool found = false;
-      m_state.Load(&m_cal, found, &m_struct, &m_reversal, &m_analogs);
+      m_state.Load(&m_cal, found, &m_struct, &m_reversal, &m_analogs,
+                  &m_tm, &m_risk, &m_ledger, &m_virt);
       m_foundState = found;
+      //--- 7.7 / 7.12 test 23: live orders are adopted, never re-sent
+      if(m_broker != NULL)
+        {
+         SHB_TradeState live[];
+         const int nl = m_broker.Trades(live);
+         int np = 0, nd = 0;
+         for(int i = 0; i < nl; i++)
+           {
+            if(live[i].setupId < 0)
+               continue;
+            if(live[i].kind == HB_TK_PENDING) nd++; else np++;
+           }
+         if(np + nd > 0)
+            m_log.Warn("RESTART: adopting " + IntegerToString(np)
+                       + " positions / " + IntegerToString(nd) + " pendings"
+                       + " (no time stop or invalidation; BE and trailing from entry)");
+        }
       if(m_historyReady)
          SaveState();   // keep the on-disk snapshot fresh so re-attach restores (test 12)
 
@@ -525,6 +642,9 @@ public:
          CheckHistoryWait();
          return;
         }
+      //--- Part 7 (7.8): the cheap safety path runs on EVERY tick
+      //|  (equity locks, emergency, halt-file poll - throttled inside)
+      m_risk.OnTick();
       //--- one decision cycle per CLOSED M5 bar (F.2) - never intrabar
       if(m_data.IsNewBar(0))
          DecisionCycle();
@@ -625,8 +745,28 @@ public:
    void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request,
                            const MqlTradeResult &result)
      {
-      //--- Part 7 (7.13): trailing state, deal logging, rejections
-      return;
+      //--- Part 7 (7.13): the executor logs fills and rejections and
+      //|  stores HB_R_<positionId>; this side writes the deals CSV
+      if(m_broker == NULL)
+         return;
+      if(trans.type == TRADE_TRANSACTION_DEAL_ADD)
+        {
+         const long magic = HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
+         if(magic != HB_MAGIC_BASE)
+            return;
+         const long entry = HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
+         const string ev = (entry == DEAL_ENTRY_OUT || entry == DEAL_ENTRY_OUT_BY)
+                           ? "DEAL_OUT" : "DEAL_IN";
+         DealEvent(ev, (ulong)HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID),
+                  HistoryDealGetDouble(trans.deal, DEAL_PROFIT),
+                  HistoryDealGetString(trans.deal, DEAL_COMMENT));
+        }
+      if(trans.type == TRADE_TRANSACTION_REQUEST_REJECTED)
+         DealEvent("REJECTED", request.order, 0.0,
+                   "retcode=" + IntegerToString(result.retcode));
+      //--- the real broker records the same events on its side
+      m_exec.OnTradeTransaction(trans, request, result);
+      m_risk.OnTradeTransaction(trans, request, result);
      }
 
    //--- OnDeinit: persist, release, close ----------------------------

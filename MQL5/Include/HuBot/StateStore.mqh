@@ -16,6 +16,9 @@
 #include <HuBot\StructureEngine.mqh>
 #include <HuBot\ReversalStateMachine.mqh>
 #include <HuBot\AnalogStats.mqh>
+#include <HuBot\TradeLedger.mqh>
+#include <HuBot\VirtualBroker.mqh>
+#include <HuBot\TradeManager.mqh>
 
 //+------------------------------------------------------------------+
 //| CHB_StateStore                                                    |
@@ -49,7 +52,9 @@ public:
    //--- write the whole snapshot (Part 1: calibration values,
    //|  Part 2: phase/events/zones/scorecard)
    bool Save(CHB_Calibrator *cal, CHB_StructureEngine *engine = NULL,
-             CHB_ReversalSM *reversal = NULL, CHB_AnalogStats *analogs = NULL)
+             CHB_ReversalSM *reversal = NULL, CHB_AnalogStats *analogs = NULL,
+             CHB_TradeManager *tm = NULL, CHB_RiskManager *risk = NULL,
+             CHB_TradeLedger *ledger = NULL, CHB_VirtualBroker *virt = NULL)
      {
       if(!m_enabled)
          return(true);
@@ -71,6 +76,15 @@ public:
          ok = reversal.SaveState(h) && ok;
          if(analogs != NULL)
             ok = analogs.SaveState(h) && ok;
+      //--- Part 7 (7.7): trade states, risk counters, ledger, paper broker
+      if(tm != NULL)
+         ok = tm.SaveState(h) && ok;
+      if(risk != NULL)
+         ok = risk.SaveState(h) && ok;
+      if(ledger != NULL)
+         ok = ledger.SaveState(h) && ok;
+      if(virt != NULL)
+         ok = virt.SaveState(h) && ok;
       FileClose(h);
       if(m_log != NULL && ok)
          m_log.Debug("StateStore: saved " + m_path);
@@ -82,7 +96,9 @@ public:
    //|  Engine keys are read first, then the file rewinds for the
    //|  calibrator (each side ignores the other's keys).
    bool Load(CHB_Calibrator *cal, bool &foundFile, CHB_StructureEngine *engine = NULL,
-             CHB_ReversalSM *reversal = NULL, CHB_AnalogStats *analogs = NULL)
+             CHB_ReversalSM *reversal = NULL, CHB_AnalogStats *analogs = NULL,
+             CHB_TradeManager *tm = NULL, CHB_RiskManager *risk = NULL,
+             CHB_TradeLedger *ledger = NULL, CHB_VirtualBroker *virt = NULL)
      {
       foundFile = false;
       if(!m_enabled)
@@ -114,6 +130,19 @@ public:
       FileSeek(h, 0, SEEK_SET);
       if(analogs != NULL)
          ok = analogs.LoadState(h) && ok;
+      //--- Part 7 (7.7) passes: each scans the whole file for its keys
+      FileSeek(h, 0, SEEK_SET);
+      if(tm != NULL)
+         ok = tm.LoadState(h) && ok;
+      FileSeek(h, 0, SEEK_SET);
+      if(risk != NULL)
+         ok = risk.LoadState(h) && ok;
+      FileSeek(h, 0, SEEK_SET);
+      if(ledger != NULL)
+         ok = ledger.LoadState(h) && ok;
+      FileSeek(h, 0, SEEK_SET);
+      if(virt != NULL)
+         ok = virt.LoadState(h) && ok;
       FileClose(h);
       foundFile = (engFound || innerFound);
       if(m_log != NULL && foundFile)

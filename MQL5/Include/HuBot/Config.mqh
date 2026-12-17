@@ -71,6 +71,7 @@ enum ENUM_HB_BUF
 #define HB_MAX_OPEN_RISK_PCT    1.5    // total open risk across positions
 #define HB_MAX_MARGIN_USE_PCT   50.0   // skip order above this share of free margin
 #define HB_MAX_MINLOT_RISK_MULT 2.0    // skip if min lot risks more than 2x intended
+#define HB_EMERGENCY_DRAWDOWN_PCT 15.0  // Part 7 (7.3.1): close-all + halt file
 #define HB_MAGIC_BASE           20260000
 
 //--- general build constants -------------------------------------------------
@@ -450,6 +451,40 @@ struct SHB_Params
    double            tierScaleB;            // 1.0 (J)
    double            tierScaleA;            // 1.4 (J)
    double            tierScaleAPlus;        // 2.0 (J)
+   //--- PART 7 (7.10): execution, risk and management ---------------
+   int               maxRetries;            // 3 (J)
+   int               execWaitBaseMs;        // 250 -> 250/500/1000 (J)
+   double            deviationFracOfStop;   // 0.10 (J)
+   double            deviationMinSpreadMult;// 3 x spread (J)
+   int               execCooldownBars;      // 3 M5 bars (J)
+   double            beMinLegs;             // 0.30 (J)
+   double            beOffsetThickMult;     // 0.10 x ZoneThicknessRef(M5) (J)
+   double            trailMinStepLegs;      // 0.10 (J)
+   int               maxHoldBars;           // 144 = AnalogWindowBars (J)
+   int               longClosureHours;      // 12 (J)
+   int               noEntryBeforeClosureMin; // 90 (J)
+   int               flatBeforeClosureMin;  // 10 (J)
+   double            lossThresholdR;        // 0.25 (J)
+   int               maxAccountThresholdAdd;// 12 (J)
+   int               probationHours;        // 6 (J)
+   int               haltCheckSec;          // 10 (J)
+   double            lockDailyPct;          // 3.0 (J)
+   double            lockDrawdownPct;       // 10.0 (J)
+   double            lockOpenRiskPct;       // 1.5 (J)
+   double            lockMarginMaxFreePct;  // 50.0 (J)
+   double            ladderDailyLossPct;    // 1.5 (J)
+   double            ladderDailyMult;       // 0.50 (J)
+   double            ladderDd1Pct;          // 4.0 (J)
+   double            ladderDd1Mult;         // 0.75 (J)
+   int               ladderDd1Add;          // +3 (J)
+   double            ladderDd2Pct;          // 7.0 (J)
+   double            ladderDd2Mult;         // 0.50 (J)
+   int               ladderDd2Add;          // +8 (J)
+   double            ladderStreakMult;      // 0.75 at 2 losses (J)
+   int               ladderStreakAdd;       // +5 (J)
+   double            ladderProbationMult;   // 0.50 at 3+ losses (J)
+   int               ladderProbationAdd;    // +8 (J)
+   double            riskMultFloor;         // 0.25 (J)
   };
 
 //+------------------------------------------------------------------+
@@ -1061,6 +1096,61 @@ struct SHB_Forecast
    datetime expiry;
    double   cancelLevel;                // cancel a pending order if price reaches it (tp)
    string   reasons;                    // human-readable explanation
+  };
+
+//+------------------------------------------------------------------+
+//| PART 7 (7.1, 7.3, 7.6): broker, risk and trade records           |
+//+------------------------------------------------------------------+
+enum ENUM_HB_EXIT_REASON { HB_XR_TP = 0, HB_XR_SL, HB_XR_SL_BREAKEVEN, HB_XR_SL_TRAIL, HB_XR_INVALIDATED,
+                           HB_XR_TIME_STOP, HB_XR_MAX_HOLD, HB_XR_CLOSURE, HB_XR_EMERGENCY, HB_XR_MANUAL,
+                           HB_XR_CANCEL_EXPIRED, HB_XR_CANCEL_INVALIDATED, HB_XR_CANCEL_TARGET_FIRST,
+                           HB_XR_CANCEL_CLOSURE, HB_XR_UNKNOWN };
+
+enum ENUM_HB_TRADE_KIND { HB_TK_PENDING = 0, HB_TK_POSITION };
+
+enum ENUM_HB_LOCK { HB_LOCK_NONE = 0, HB_LOCK_DAILY, HB_LOCK_DRAWDOWN, HB_LOCK_EMERGENCY, HB_LOCK_OPEN_RISK,
+                    HB_LOCK_MARGIN, HB_LOCK_SYSTEM, HB_LOCK_CLOSURE_WINDOW };
+
+//--- Part 8 (spec line 3276): trail profiles, chosen at fill
+enum ENUM_HB_TRAIL_PROFILE { HB_TRAIL_NONE = 0, HB_TRAIL_PATIENT, HB_TRAIL_GUARDED, HB_TRAIL_NOTRAIL };
+
+struct SHB_TradeState
+  {
+   ulong    ticket;                  // hedging: a position keeps the ticket of the order that opened it
+   ENUM_HB_TRADE_KIND kind;
+   int      setupId;
+   int      direction;
+   SHB_Forecast plan;                // the accepted forecast (entry, sl, tp, lots, durations...)
+   double   lots;
+   double   entryActual;             // fill price (or the limit price while pending)
+   double   slCurrent;
+   double   tp;
+   datetime sentTime, fillTime;
+   int      barsSinceFill;           // closed M5 bars
+   bool     beDone;
+   double   trailLevel;              // last trailing stop set (0 = none)
+   double   mfeR, maeR;              // best / worst excursion in R so far
+   double   riskMoney;               // money at risk at the original stop
+   datetime lastModBar;              // bar time of the last stop modification
+   bool     adopted;                 // re-adopted after a restart without a saved plan
+   bool     paper;                   // true if held by the paper broker
+   ENUM_HB_TRAIL_PROFILE trailProfile; // Part 8: chosen at fill, locked for the trade
+  };
+
+struct SHB_TradeRecord
+  {
+   ulong    ticket;  int setupId;  int direction;
+   datetime sentTime, fillTime, closeTime;
+   double   planEntry, entryActual, sl0, tp, lots, closePrice;
+   double   profit, riskMoney, resultR;
+   ENUM_HB_EXIT_REASON exitReason;
+   int      barsHeld;
+   double   mfeR, maeR;
+   ENUM_HB_TIER tier;  double confidence;
+   ENUM_HB_REVERSAL_CLASS reversalClass;  ENUM_HB_LOC_QUALITY locationQuality;
+   double   slippagePoints, spreadAtSend;  int latencyMs;   // execution quality
+   ENUM_HB_TRAIL_PROFILE trailProfile;      // Part 8: profile in force when the trade was managed
+   bool     paper;
   };
 
 #endif // HUBOT_CONFIG_MQH

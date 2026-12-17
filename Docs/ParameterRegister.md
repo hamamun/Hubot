@@ -363,3 +363,36 @@ ATR wait rank uses the existing `spikeWaitRank` (0.995, 0.99 METAL/CRYPTO); indi
 | durationFallbackFactor | 1.5 | J | AnalogStats | fallback duration multiplier |
 | minDurationBars | 6 | J | AnalogStats | duration clamp lower bound |
 | tierScaleB / tierScaleA / tierScaleAPlus | 1.0 / 1.4 / 2.0 | J | LotSizer | confidence-tier risk scale |
+| maxRetries | 3 | J | OrderExecutor | transient-error retries |
+| execWaitBaseMs | 250 | J | OrderExecutor | waits 250/500/1000 ms |
+| deviationFracOfStop | 0.10 | J | OrderExecutor | slippage limit fraction of stop |
+| deviationMinSpreadMult | 3 | J | OrderExecutor | minimum deviation = 3 x spread |
+| execCooldownBars | 3 | J | OrderExecutor | M5 bars before a failed setup is retried |
+| beMinLegs | 0.30 | J | TradeManager | structure-step break-even trigger (legs) |
+| beOffsetThickMult | 0.10 | J | TradeManager | BEOffset = spread + 0.10 x ZoneThicknessRef(M5) |
+| trailMinStepLegs | 0.10 | J | TradeManager | minimum trailing step (legs) |
+| maxHoldBars | 144 | J | TradeManager | maximum hold = AnalogWindowBars |
+| longClosureHours | 12 | J | MarketClock | gap >= 12h is a long closure |
+| noEntryBeforeClosureMin | 90 | J | MarketClock/OrderExecutor | CLOSURE_WINDOW lock lead |
+| flatBeforeClosureMin | 10 | J | TradeManager | flat-before-closure lead |
+| lossThresholdR | 0.25 | J | TradeLedger | win/loss threshold for the streak |
+| maxAccountThresholdAdd | 12 | J | RiskManager | cap on the caution ladder sum |
+| probationHours | 6 | J | RiskManager | probation auto-ends after 6h |
+| haltCheckSec | 10 | J | RiskManager | halt-flag poll interval |
+| lockDailyPct | 3.0 | J | RiskManager | DAILY lock threshold |
+| lockDrawdownPct | 10.0 | J | RiskManager | DRAWDOWN lock threshold |
+| lockOpenRiskPct | 1.5 | J | RiskManager | OPEN_RISK threshold |
+| lockMarginMaxFreePct | 50.0 | J | RiskManager | MARGIN threshold |
+| ladderDailyLossPct | 1.5 | J | RiskManager | caution step: daily loss |
+| ladderDailyMult | 0.50 | J | RiskManager | caution step: daily loss multiplier |
+| ladderDd1Pct | 4.0 | J | RiskManager | caution step: drawdown 1 |
+| ladderDd1Mult | 0.75 | J | RiskManager | caution step: drawdown 1 multiplier |
+| ladderDd1Add | 3 | J | RiskManager | caution step: drawdown 1 thresholdAdd |
+| ladderDd2Pct | 7.0 | J | RiskManager | caution step: drawdown 2 |
+| ladderDd2Mult | 0.50 | J | RiskManager | caution step: drawdown 2 multiplier |
+| ladderDd2Add | 8 | J | RiskManager | caution step: drawdown 2 thresholdAdd |
+| ladderStreakMult | 0.75 | J | RiskManager | caution step: 2-loss streak multiplier |
+| ladderStreakAdd | 5 | J | RiskManager | caution step: 2-loss streak thresholdAdd |
+| ladderProbationMult | 0.50 | J | RiskManager | caution step: probation multiplier |
+| ladderProbationAdd | 8 | J | RiskManager | caution step: probation thresholdAdd |
+| riskMultFloor | 0.25 | J | RiskManager | ladder product floor |
