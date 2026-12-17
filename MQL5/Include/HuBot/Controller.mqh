@@ -24,6 +24,7 @@
 #include <HuBot\Forecast\PlanAudit.mqh>
 #include <HuBot\OrderExecutor.mqh>
 #include <HuBot\VirtualBroker.mqh>
+#include <HuBot\TrailManager.mqh>
 
 //+------------------------------------------------------------------+
 //| CHB_Controller                                                    |
@@ -54,7 +55,8 @@ private:
    CHB_OrderExecutor       m_exec;      // Part 7 (7.2): the only CTrade user
    CHB_VirtualBroker       m_virt;      // Part 7 (7.1.3): paper broker
    CHB_IBroker            *m_broker;    // active broker (exec or virt)
-   CHB_TradeManager        m_tm;        // Part 7 (7.4/7.5)
+   CHB_TrailManager        m_trail;      // Part 8 (8.4): computes stop floors only
+   CHB_TradeManager        m_tm;        // Part 7 + Part 8 trade management
    bool                    m_warmed;   // D30 warm-up finished
 
    //--- run state
@@ -582,7 +584,8 @@ public:
          m_broker = &m_exec;               // implicit upcast to CHB_IBroker*
       else
          m_broker = &m_virt;
-      m_tm.Init(&m_prof, &m_cal, &m_lib, &m_log, m_broker);
+      m_trail.Init(&m_data, &m_prof, &m_struct, &m_cal, &m_lib, &m_log);
+      m_tm.Init(&m_prof, &m_cal, &m_lib, &m_log, m_broker, &m_trail);
       m_tm.SetRSM(&m_reversal);
       m_tm.SetStructure(&m_struct);
       m_tm.SetLedger(&m_ledger);
@@ -776,6 +779,7 @@ public:
       m_planAudit.Report("end");  // Part 6 (6.13) final calibration snapshot
       m_struct.WriteZonesCsv();   // final zones snapshot (2.12)
       m_candles.WriteCandlesCsv(); // flush any queued candle rows (3.11)
+      m_log.Info(m_tm.ProfileSummary()); // Part 8 (8.7): closed-trade profile summary
       m_conf.Deinit();
       m_data.Deinit();
       m_cal.Deinit();

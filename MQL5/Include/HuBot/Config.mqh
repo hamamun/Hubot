@@ -485,6 +485,27 @@ struct SHB_Params
    double            ladderProbationMult;   // 0.50 at 3+ losses (J)
    int               ladderProbationAdd;    // +8 (J)
    double            riskMultFloor;         // 0.25 (J)
+   //--- PART 8 (8.5): trail profiles, break-even and the stop floors ----
+   double            chopThreshold;          // 0.40: M30 ER rank below = choppy (J)
+   double            beTriggerR;             // 1.0: 8.2 third break-even trigger (R) (J)
+   double            leashActivateA;         // 1.0 PATIENT leash activation (R) (J)
+   double            leashDepthA;            // 0.75 PATIENT leash depth (R) (J)
+   double            leashActivateB;         // 0.75 GUARDED leash activation (R) (J)
+   double            leashDepthB;            // 0.50 GUARDED leash depth (R) (J)
+   double            stairLockA1;            // 2.0 PATIENT stair 1 locks (R) (J)
+   double            stairKeepA1;            // 1.0 PATIENT stair 1 keeps (R) (J)
+   double            stairLockA2;            // 3.0 PATIENT stair 2 locks (R) (J)
+   double            stairKeepA2;            // 1.5 PATIENT stair 2 keeps (R) (J)
+   double            stairLockB1;            // 1.5 GUARDED stair 1 locks (R) (J)
+   double            stairKeepB1;            // 0.5 GUARDED stair 1 keeps (R) (J)
+   double            stairLockB2;            // 2.0 GUARDED stair 2 locks (R) (J)
+   double            stairKeepB2;            // 1.0 GUARDED stair 2 keeps (R) (J)
+   double            stairLockB3;            // 3.0 GUARDED stair 3 locks (R) (J)
+   double            stairKeepB3;            // 1.5 GUARDED stair 3 keeps (R) (J)
+   double            nearTargetShare1;       // 0.70 near-target band 1 (D) (J)
+   double            nearTargetKeep1;        // 0.60 near-target band 1 keep (mfe) (J)
+   double            nearTargetShare2;       // 0.85 near-target band 2 (D) (J)
+   double            nearTargetKeep2;        // 0.75 near-target band 2 keep (mfe) (J)
   };
 
 //+------------------------------------------------------------------+

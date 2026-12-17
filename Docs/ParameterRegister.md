@@ -396,3 +396,23 @@ ATR wait rank uses the existing `spikeWaitRank` (0.995, 0.99 METAL/CRYPTO); indi
 | ladderProbationMult | 0.50 | J | RiskManager | caution step: probation multiplier |
 | ladderProbationAdd | 8 | J | RiskManager | caution step: probation thresholdAdd |
 | riskMultFloor | 0.25 | J | RiskManager | ladder product floor |
+| chopThreshold | 0.40 | J | TrailManager | 8.1: M30 ER rank below = choppy (profile picker) |
+| beTriggerR | 1.0 | J | TradeManager | 8.2: third break-even trigger, profit in R |
+| leashActivateA | 1.0 | J | TrailManager | 8.3 F3: PATIENT leash activates at this MFE (R) |
+| leashDepthA | 0.75 | J | TrailManager | 8.3 F3: PATIENT leash depth below the best price (R) |
+| leashActivateB | 0.75 | J | TrailManager | 8.3 F3: GUARDED leash activation (R) |
+| leashDepthB | 0.50 | J | TrailManager | 8.3 F3: GUARDED leash depth (R) |
+| stairLockA1 | 2.0 | J | TrailManager | 8.3 F4: PATIENT stair 1 locks at MFE (R) |
+| stairKeepA1 | 1.0 | J | TrailManager | 8.3 F4: PATIENT stair 1 keeps (R) |
+| stairLockA2 | 3.0 | J | TrailManager | 8.3 F4: PATIENT stair 2 locks at MFE (R) |
+| stairKeepA2 | 1.5 | J | TrailManager | 8.3 F4: PATIENT stair 2 keeps (R) |
+| stairLockB1 | 1.5 | J | TrailManager | 8.3 F4: GUARDED stair 1 locks at MFE (R) |
+| stairKeepB1 | 0.5 | J | TrailManager | 8.3 F4: GUARDED stair 1 keeps (R) |
+| stairLockB2 | 2.0 | J | TrailManager | 8.3 F4: GUARDED stair 2 locks at MFE (R) |
+| stairKeepB2 | 1.0 | J | TrailManager | 8.3 F4: GUARDED stair 2 keeps (R) |
+| stairLockB3 | 3.0 | J | TrailManager | 8.3 F4: GUARDED stair 3 locks at MFE (R) |
+| stairKeepB3 | 1.5 | J | TrailManager | 8.3 F4: GUARDED stair 3 keeps (R) |
+| nearTargetShare1 | 0.70 | J | TrailManager | 8.3 F5: near-target band 1 of the distance D |
+| nearTargetKeep1 | 0.60 | J | TrailManager | 8.3 F5: band 1 keeps this share of MFE |
+| nearTargetShare2 | 0.85 | J | TrailManager | 8.3 F5: near-target band 2 of the distance D |
+| nearTargetKeep2 | 0.75 | J | TrailManager | 8.3 F5: band 2 keeps this share of MFE |
