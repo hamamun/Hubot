@@ -83,9 +83,9 @@ public:
       const int digits = m_prof.Digits();
       double px;
       if(setup.direction > 0)
-         px = setup.confirmLevel - offset;
+         px = setup.confirmLevel + offset;      // buy: between the level and the ask
       else
-         px = setup.confirmLevel + offset;
+         px = setup.confirmLevel - offset;      // sell: between the level and the bid
       if(tick > 0.0)
          px = (setup.direction > 0) ? MathFloor(px / tick) * tick
                                     : MathCeil(px / tick) * tick;

@@ -121,9 +121,10 @@ private:
    void ForwardScan(SHB_AnalogSample &s)
      {
       int sh = iBarShift(m_prof.Symbol(), PERIOD_M5, s.confirmTime, false);
-      if(sh <= 1)
-         return;                                // no closed bar after it yet
-      int k = (int)MathMin((double)m_p.analogWindowBars, (double)(sh - 1));
+      if(sh <= 0)
+         return;                                // confirm bar is the newest closed one
+      //--- bars after the confirm bar = shifts sh-1 .. 0, so up to sh of them
+      int k = (int)MathMin((double)m_p.analogWindowBars, (double)sh);
       if(k <= 0)
          return;
       MqlRates r[];
@@ -188,7 +189,7 @@ private:
          string cells[];
          string payload = StringSubstr(line, 9);
          int nc = StringSplit(payload, ',', cells);
-         if(nc < 27)
+         if(nc < 26)                           // 11 scalars + 8 fav + 7 adv
             continue;
          SHB_AnalogSample s;
          s.confirmTime     = (datetime)StringToInteger(cells[0]);
@@ -412,13 +413,14 @@ public:
       q.p = ((double)n * q.pEmp + m_p.analogPriorWeight * pPrior)
             / ((double)n + m_p.analogPriorWeight);
       //--- reach cap (6.2.3) ------------------------------------------
-      q.capLegs65 = (n > 0) ? Quantile(mfe, n, m_p.targetReachShare)
+      //--- distance that at least TargetReachShare of the samples reached
+      q.capLegs65 = (n > 0) ? Quantile(mfe, n, 1.0 - m_p.targetReachShare)
                             : m_p.priorMfeCapLegs;
       //--- duration (6.7) ---------------------------------------------
       if(nReach >= 10)
          q.durationBars = ClampDur((int)MathRound(Quantile(durReach, nReach, m_p.durationQuantile)));
       else
-         q.durationBars = ClampDur(FallbackDur(dFav));
+         q.durationBars = ClampDur(FallbackDur(dLegs > 0.0 ? dLegs : dFav));
       q.coldStart = (n < m_p.analogMinN);
       return(q);
      }
