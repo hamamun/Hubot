@@ -71,7 +71,6 @@ enum ENUM_HB_BUF
 #define HB_MAX_OPEN_RISK_PCT    1.5    // total open risk across positions
 #define HB_MAX_MARGIN_USE_PCT   50.0   // skip order above this share of free margin
 #define HB_MAX_MINLOT_RISK_MULT 2.0    // skip if min lot risks more than 2x intended
-#define HB_EMERGENCY_DRAWDOWN_PCT 15.0  // Part 7 (7.3.1): close-all + halt file
 #define HB_MAGIC_BASE           20260000
 
 //--- general build constants -------------------------------------------------
