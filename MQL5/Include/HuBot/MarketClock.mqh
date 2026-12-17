@@ -172,7 +172,7 @@ public:
       MqlCalendarValue values[];
       const datetime from = TimeCurrent() - 900;
       const datetime to   = TimeCurrent() + 900;
-      const int valueCount = CalendarValueHistory(values, from, to);
+      const int valueCount = CalendarValueHistory(values, from, to, "", "");
       const int count = (valueCount < ArraySize(values) ? valueCount : ArraySize(values));
       for(int i = 0; i < count; i++)
         {

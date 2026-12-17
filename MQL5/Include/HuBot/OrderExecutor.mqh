@@ -332,7 +332,11 @@ public:
       if(SelectOrder(ticket))
          return(m_trade.OrderDelete(ticket));
       if(SelectPosition(ticket))
-         return(m_trade.PositionClose(ticket));
+        {
+         const long spreadPoints = SymbolInfoInteger(m_prof.Symbol(), SYMBOL_SPREAD);
+         const ulong deviation = (ulong)(spreadPoints > 0 ? spreadPoints : 0);
+         return(m_trade.PositionClose(ticket, deviation));
+        }
       return(false);
      }
 
@@ -349,7 +353,7 @@ public:
             continue;
          if(PositionGetInteger(POSITION_MAGIC) != HB_MAGIC_BASE)
             continue;
-         const ulong deviation = (ulong)(deviationPoints > 0.0 ? deviationPoints : 0.0);
+         const ulong deviation = (ulong)MathCeil(deviationPoints > 0.0 ? deviationPoints : 0.0);
          if(m_trade.PositionClose(t, deviation))
             n++;
         }
