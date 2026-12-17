@@ -764,9 +764,13 @@ public:
                   HistoryDealGetDouble(trans.deal, DEAL_PROFIT),
                   HistoryDealGetString(trans.deal, DEAL_COMMENT));
         }
-      if(trans.type == TRADE_TRANSACTION_REQUEST_REJECTED)
+      if(trans.type == TRADE_TRANSACTION_REQUEST &&
+         result.retcode != TRADE_RETCODE_DONE &&
+         result.retcode != TRADE_RETCODE_DONE_PARTIAL &&
+         result.retcode != TRADE_RETCODE_PLACED &&
+         result.retcode != TRADE_RETCODE_NO_CHANGES)
          DealEvent("REJECTED", request.order, 0.0,
-                   "retcode=" + IntegerToString(result.retcode));
+                   "retcode=" + IntegerToString((int)result.retcode));
       //--- the real broker records the same events on its side
       m_exec.OnTradeTransaction(trans, request, result);
       m_risk.OnTradeTransaction(trans, request, result);

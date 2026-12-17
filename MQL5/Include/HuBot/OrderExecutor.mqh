@@ -122,11 +122,11 @@ private:
             m_trade.SetDeviationInPoints((ulong)req.deviation);
             m_trade.SetTypeFilling(FillMode());
             if(req.type == ORDER_TYPE_BUY)
-               ok = m_trade.OrderBuy(req.volume, m_prof.Symbol(), req.price,
-                                     req.sl, req.tp, ORDER_TIME_GTC, 0, req.comment);
+               ok = m_trade.Buy(req.volume, m_prof.Symbol(), req.price,
+                                req.sl, req.tp, req.comment);
             else
-               ok = m_trade.OrderSell(req.volume, m_prof.Symbol(), req.price,
-                                      req.sl, req.tp, ORDER_TIME_GTC, 0, req.comment);
+               ok = m_trade.Sell(req.volume, m_prof.Symbol(), req.price,
+                                 req.sl, req.tp, req.comment);
             res.retcode = m_trade.ResultRetcode();
             res.order   = m_trade.ResultOrder();
             res.deal    = m_trade.ResultDeal();
@@ -310,9 +310,14 @@ public:
         }
       if(SelectOrder(ticket))
         {
-         //--- CTrade::OrderModify needs the (unchanged) limit price
+         //--- Preserve all pending-order timing/stop-limit fields on modify.
          const double px = OrderGetDouble(ORDER_PRICE_OPEN);
-         const bool ok = m_trade.OrderModify(ticket, px, sl, tp);
+         const ENUM_ORDER_TYPE_TIME timeType =
+            (ENUM_ORDER_TYPE_TIME)OrderGetInteger(ORDER_TYPE_TIME);
+         const datetime expiration = (datetime)OrderGetInteger(ORDER_TIME_EXPIRATION);
+         const double stopLimit = OrderGetDouble(ORDER_PRICE_STOPLIMIT);
+         const bool ok = m_trade.OrderModify(ticket, px, sl, tp,
+                                             timeType, expiration, stopLimit);
          if(!ok && m_log != NULL)
             m_log.Warn("order modify failed ticket=" + IntegerToString((long)ticket)
                        + " retcode=" + IntegerToString(m_trade.ResultRetcode()));
@@ -327,15 +332,7 @@ public:
       if(SelectOrder(ticket))
          return(m_trade.OrderDelete(ticket));
       if(SelectPosition(ticket))
-        {
-         const double vol = PositionGetDouble(POSITION_VOLUME);
-         if(POSITION_TYPE_BUY == (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE))
-            return(m_trade.Sell(vol, m_prof.Symbol(), 0.0, 0.0, 0.0,
-                                ORDER_TIME_GTC, 0, "HB_CLOSE"));
-         else
-            return(m_trade.Buy(vol, m_prof.Symbol(), 0.0, 0.0, 0.0,
-                               ORDER_TIME_GTC, 0, "HB_CLOSE"));
-        }
+         return(m_trade.PositionClose(ticket));
       return(false);
      }
 
@@ -352,15 +349,8 @@ public:
             continue;
          if(PositionGetInteger(POSITION_MAGIC) != HB_MAGIC_BASE)
             continue;
-         bool ok = false;
-         const double vol = PositionGetDouble(POSITION_VOLUME);
-         if(POSITION_TYPE_BUY == (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE))
-            ok = m_trade.Sell(vol, m_prof.Symbol(), 0.0, 0.0, 0.0,
-                              ORDER_TIME_GTC, 0, comment);
-         else
-            ok = m_trade.Buy(vol, m_prof.Symbol(), 0.0, 0.0, 0.0,
-                             ORDER_TIME_GTC, 0, comment);
-         if(ok)
+         const ulong deviation = (ulong)(deviationPoints > 0.0 ? deviationPoints : 0.0);
+         if(m_trade.PositionClose(t, deviation))
             n++;
         }
       for(int i = OrdersTotal() - 1; i >= 0; i--)
@@ -382,7 +372,7 @@ public:
 
    //--- 7.1.2: the positions and pendings of this machine (facts only;
    //--- management flags live in TradeManager's memory)
-   int Trades(SHB_TradeState out[])
+   int Trades(SHB_TradeState &out[])
      {
       ArrayResize(out, 0);
       //--- positions
@@ -531,7 +521,11 @@ public:
                        + " lots=" + DoubleToString(lots, 2)
                        + " risk=" + DoubleToString(risk, 2));
         }
-      if(trans.type == TRADE_TRANSACTION_REQUEST_REJECTED)
+      if(trans.type == TRADE_TRANSACTION_REQUEST &&
+         result.retcode != TRADE_RETCODE_DONE &&
+         result.retcode != TRADE_RETCODE_DONE_PARTIAL &&
+         result.retcode != TRADE_RETCODE_PLACED &&
+         result.retcode != TRADE_RETCODE_NO_CHANGES)
         {
          if(m_log != NULL)
             m_log.Error("request rejected retcode=" + IntegerToString((int)result.retcode));

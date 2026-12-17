@@ -599,12 +599,14 @@ public:
 
    //--- 7.7: management state survives a restart (key=value lines like
    //--- the other StateStore passes; unknown keys are ignored)
-   void SaveState(const int file_h)
+   bool SaveState(const int file_h)
      {
       if(file_h == INVALID_HANDLE)
-         return;
-      FileWriteString(file_h, "tm.version=1\n");
-      FileWriteString(file_h, "tm.count=" + IntegerToString(ArraySize(m_mem)) + "\n");
+         return(false);
+      if(FileWriteString(file_h, "tm.version=1\n") == 0)
+         return(false);
+      if(FileWriteString(file_h, "tm.count=" + IntegerToString(ArraySize(m_mem)) + "\n") == 0)
+         return(false);
       for(int i = 0; i < ArraySize(m_mem); i++)
         {
          const SHB_TradeState s = m_mem[i].st;
@@ -636,8 +638,10 @@ public:
                        IntegerToString((int)s.trailProfile) + "\t" +
                        (m_mem[i].stopMoveReason == "" ? "-" : m_mem[i].stopMoveReason) + "\t" +
                        DoubleToString(s.plan.progressLevel, 10);
-         FileWriteString(file_h, line + "\n");
+         if(FileWriteString(file_h, line + "\n") == 0)
+            return(false);
         }
+      return(true);
      }
    string ProfileSummary() const
      {

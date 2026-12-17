@@ -53,7 +53,7 @@ public:
                        const double deviationPoints) = 0;
    virtual bool   Modify(const ulong ticket, const double sl, const double tp) = 0;
    virtual bool   Cancel(const ulong ticket) = 0;
-   virtual int    Trades(SHB_TradeState out[]) = 0;
+   virtual int    Trades(SHB_TradeState &out[]) = 0;
    virtual double Equity() = 0;
    //--- seventh method (7.3.1): EMERGENCY closes every position and
    //--- pending order; only OrderExecutor / VirtualBroker implement it

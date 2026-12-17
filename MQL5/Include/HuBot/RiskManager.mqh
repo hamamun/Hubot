@@ -403,11 +403,11 @@ public:
      }
 
    //--- 7.7: counters and lock state survive a restart (key=value lines)
-   void SaveState(const int file_h)
+   bool SaveState(const int file_h)
      {
       if(file_h == INVALID_HANDLE)
-         return;
-      FileWriteString(file_h, "rk.state=" +
+         return(false);
+      const uint written = FileWriteString(file_h, "rk.state=" +
                      IntegerToString((long)m_lastDay) + "\t" +
                      DoubleToString(m_dayStartEquity, 8) + "\t" +
                      DoubleToString(m_peakEquity, 8) + "\t" +
@@ -418,6 +418,7 @@ public:
                      IntegerToString((long)m_probationUntil) + "\t" +
                      (m_haltActive ? "1" : "0") + "\t" +
                      (m_emergencyLatched ? "1" : "0") + "\n");
+      return(written > 0);
      }
    bool LoadState(const int file_h)
      {

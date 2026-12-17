@@ -340,7 +340,7 @@ public:
       return(m_virtualEquity + Floating());
      }
 
-   int Trades(SHB_TradeState out[])
+   int Trades(SHB_TradeState &out[])
      {
       const int np = ArraySize(m_positions);
       const int nd = ArraySize(m_pendings);
@@ -353,13 +353,15 @@ public:
      }
 
    //--- 7.7: paper book and virtual equity survive a restart (key=value)
-   void SaveState(const int file_h)
+   bool SaveState(const int file_h)
      {
       if(file_h == INVALID_HANDLE)
-         return;
-      FileWriteString(file_h, "vb.eq=" + DoubleToString(m_virtualEquity, 8) + "\n");
-      SaveList(file_h, "vb.pos=", m_positions);
-      SaveList(file_h, "vb.pen=", m_pendings);
+         return(false);
+      if(FileWriteString(file_h, "vb.eq=" + DoubleToString(m_virtualEquity, 8) + "\n") == 0)
+         return(false);
+      const bool posOk = SaveList(file_h, "vb.pos=", m_positions);
+      const bool penOk = SaveList(file_h, "vb.pen=", m_pendings);
+      return(posOk && penOk);
      }
    bool LoadState(const int file_h)
      {
@@ -400,12 +402,12 @@ public:
      }
 
 private:
-   void SaveList(const int file_h, const string key, const SHB_TradeState &list[])
+   bool SaveList(const int file_h, const string key, const SHB_TradeState &list[])
      {
       for(int i = 0; i < ArraySize(list); i++)
         {
          const SHB_TradeState s = list[i];
-         FileWriteString(file_h, key +
+         if(FileWriteString(file_h, key +
                         IntegerToString((long)s.ticket) + "\t" +
                         IntegerToString((int)s.kind) + "\t" +
                         IntegerToString(s.setupId) + "\t" +
@@ -421,8 +423,10 @@ private:
                         DoubleToString(s.maeR, 8) + "\t" +
                         (s.beDone ? "1" : "0") + "\t" +
                         DoubleToString(s.trailLevel, 10) + "\t" +
-                        (s.adopted ? "1" : "0") + "\n");
+                        (s.adopted ? "1" : "0") + "\n") == 0)
+            return(false);
         }
+      return(true);
      }
    bool ParseState(const string payload, SHB_TradeState &out)
      {
