@@ -119,7 +119,7 @@ public:
          return;
       for(int i = 0; i < m_n; i++)
         {
-         PlanRec &rec = m_recs[i];
+         PlanRec rec = m_recs[i];              // local copy (no element refs)
          if(rec.outcome != 0)
             continue;
          if(t <= rec.anchor)
@@ -143,6 +143,7 @@ public:
             rec.outcome = 1;
          else if(rec.bars >= m_p.analogWindowBars)
             rec.outcome = 3;                  // window closed: TIMEOUT
+         m_recs[i] = rec;                     // write back
         }
      }
    //+---------------------------------------------------------------+
@@ -154,10 +155,10 @@ public:
          return;
       //--- predicted-odds buckets over records that carry an odds value
       const int NB = 5;
-      string bName[NB];
+      string bName[5];                        // MQL5 needs a literal size
       bName[0] = "below 0.30"; bName[1] = "0.30-0.40"; bName[2] = "0.40-0.50";
       bName[3] = "0.50-0.60";  bName[4] = "above 0.60";
-      int bN[NB], bTP[NB];
+      int bN[5], bTP[5];
       for(int i = 0; i < NB; i++) { bN[i] = 0; bTP[i] = 0; }
       int rejN[13];
       for(int i = 0; i < 13; i++) rejN[i] = 0;
@@ -165,7 +166,7 @@ public:
       int nRR = 0, nP = 0, nEV = 0, nDur = 0, nDone = 0, nPending = 0;
       for(int i = 0; i < m_n; i++)
         {
-         const PlanRec &r = m_recs[i];
+         const PlanRec r = m_recs[i];         // copy: no element refs
          if(r.outcome == 0) nPending++; else nDone++;
          if(r.p > 0.0)
            {
@@ -229,7 +230,7 @@ public:
                 "durationBars", "reason", "outcome", "barsSeen", "confirmTime");
       for(int i = 0; i < m_n; i++)
         {
-         const PlanRec &r = m_recs[i];
+         const PlanRec r = m_recs[i];         // copy: no element refs
          FileWrite(h, IntegerToString(r.setupId), IntegerToString(r.dir),
                    DoubleToString(r.entry, 8), DoubleToString(r.sl, 8),
                    DoubleToString(r.tp, 8), DoubleToString(r.p, 4),

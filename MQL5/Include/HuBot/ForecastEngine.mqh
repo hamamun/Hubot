@@ -238,7 +238,7 @@ public:
       if(type == HB_ENTRY_LIMIT)
         {
          out.expiryBars = m_p.limitExpiryBars;
-         out.expiry = TimeCurrent() + (long)out.expiryBars * PeriodSeconds(PERIOD_M5);
+         out.expiry = (datetime)(TimeCurrent() + (long)out.expiryBars * PeriodSeconds(PERIOD_M5));
         }
       else
         {
