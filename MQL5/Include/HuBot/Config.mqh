@@ -8,7 +8,7 @@
 #define HUBOT_CONFIG_MQH
 
 //--- identity -----------------------------------------------------------------
-#define HB_VERSION              "0.18"
+#define HB_VERSION              "0.20"
 #define HB_PRODUCT              "HuBot"
 
 //--- folders / files (MQL5/Files/...) ----------------------------------------
