@@ -4,7 +4,7 @@
 //| Event flow per section J; every detail lives in MQL5\Include\HuBot.|
 //+------------------------------------------------------------------+
 #property copyright "HuBot"
-#property version   "1.018"   // Market format needs major >= 1: EA 1.018 = specification v0.18
+#property version   "1.020"   // Market format needs major >= 1: EA 1.020 = specification v0.20
 #property description "HuBot - structure-based forex trading assistant"
 
 #include <HuBot\Controller.mqh>

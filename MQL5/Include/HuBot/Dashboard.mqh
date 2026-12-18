@@ -37,6 +37,9 @@
 #define HB_DASH_GREEN        C'38,166,91'
 #define HB_DASH_RED          C'229,72,77'
 #define HB_DASH_FONT         "Segoe UI"
+// TextGetSize can under-measure chart-label text on scaled MT5 displays.
+// Apply a conservative width correction to both panel sizing and segment advances.
+#define HB_DASH_WIDTH_SCALE  1.95
 
 enum ENUM_HB_DASH_ROW
   {
@@ -171,11 +174,14 @@ private:
          // is only defensive for terminals that report a font-measure failure.
          width  = StringLen(text) * fontSize;
          height = fontSize + 3;
-         return(false);
         }
-      width  = (int)w;
-      height = (int)h;
-      return(true);
+      else
+        {
+         width  = (int)w;
+         height = (int)h;
+        }
+      width = (int)MathCeil((double)width * HB_DASH_WIDTH_SCALE);
+      return(ok);
      }
 
    bool CreateRectLabel(const string name, const color fill, const int x,
@@ -209,7 +215,8 @@ private:
       ObjectSetInteger(0, name, OBJPROP_COLOR, HB_DASH_TEXT);
       ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
       ObjectSetString(0, name, OBJPROP_FONT, HB_DASH_FONT);
-      ObjectSetString(0, name, OBJPROP_TEXT, "");
+      // Empty OBJ_LABEL text can leave MetaTrader's default "Label" visible.
+      ObjectSetString(0, name, OBJPROP_TEXT, " ");
       ObjectSetInteger(0, name, OBJPROP_BACK, false);
       ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
       ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
@@ -907,8 +914,10 @@ private:
            {
             if(m_drawnText[row][part] != m_partText[row][part])
               {
+               const string objectText = (StringLen(m_partText[row][part]) > 0)
+                                         ? m_partText[row][part] : " ";
                if(ObjectSetString(0, m_labelName[row][part], OBJPROP_TEXT,
-                                  m_partText[row][part]))
+                                  objectText))
                  {
                   m_drawnText[row][part] = m_partText[row][part];
                   changed = true;
